@@ -183,12 +183,11 @@ function predicate(node: SearchNode, fuzzy: boolean, scopes: Scopes): SQL {
     case 'compare': {
       const op = sql.raw(COMPARE_SQL[node.op]);
       if (node.field === 'year') return sql`coalesce(p.year ${op} ${node.value}::int, false)`;
-      // A paper's mean review scores: the headline one, or a field of its venue's forms (`paper_ratings.scores`).
-      const mean =
-        node.field === 'rating'
-          ? sql`(select r.mean from paper_ratings r where r.paper_id = p.id)`
-          : sql`(select (r.scores ->> ${node.field})::float8 from paper_ratings r where r.paper_id = p.id)`;
-      return sql`coalesce(${mean} ${op} ${node.value}::float8, false)`;
+      // A paper's mean review scores: the headline one, or a field of its venue's forms (`paper_ratings.scores`). The
+      // papers that pass are found in one read of `paper_ratings`, not looked up paper by paper; a paper without a
+      // score passes no comparison.
+      const mean = node.field === 'rating' ? sql`r.mean` : sql`(r.scores ->> ${node.field})::float8`;
+      return sql`p.id in (select r.paper_id from paper_ratings r where ${mean} ${op} ${node.value}::float8)`;
     }
     case 'outcome': {
       const has = sql`p.id in (select s.paper_id from submissions s where ${outcomeSql(node.value)})`;
@@ -293,7 +292,7 @@ function ordering(sort: SearchSort, node: SearchNode | null, scopes: Scopes): SQ
     case 'activity':
       return activity;
     case 'popular':
-      return [sql`(select v.view_count from pages v where v.id = p.id) desc`, ...activity];
+      return [sql`pv.view_count desc`, ...activity];
     case 'newest':
       return [sql`p.year desc nulls last`, sql`p.created_at desc`];
     case 'oldest':
@@ -463,7 +462,8 @@ function joinsOf({ sort = 'relevance', recommendScores }: SearchFilter, node: Se
   return sql`left join page_current c on c.page_id = p.id
     ${fileRanks(sort, node, scopes)}
     ${recommending ? sql`left join ${scoresTable(recommending)} rec on rec.paper_id = p.id` : sql``}
-    ${sort === 'rating' ? ratingJoins : sql``}`;
+    ${sort === 'rating' ? ratingJoins : sql``}
+    ${sort === 'popular' ? sql`join pages pv on pv.id = p.id` : sql``}`;
 }
 
 /** A list's order, ending with the paper's id so that pages never overlap. */
