@@ -23,8 +23,26 @@
 import { prefixTsquery } from './search';
 
 export const TEXT_FIELDS = ['title', 'author', 'venue', 'category'] as const;
-export const NUMBER_FIELDS = ['year'] as const;
-export const SEARCH_FIELDS = [...TEXT_FIELDS, ...NUMBER_FIELDS] as const;
+/**
+ * A review form's score fields that search compares by name: each paper's mean over its reviews, as
+ * `paper_ratings.scores` keeps it (its latest reviewed submission's, as the rating's). A paper whose venue's form
+ * has no such field matches none of them.
+ */
+export const REVIEW_SCORE_FIELDS = [
+  'soundness',
+  'presentation',
+  'contribution',
+  'informativeness',
+  'confidence',
+  'clarity',
+  'quality',
+  'significance',
+  'originality',
+] as const;
+/** `rating`: the mean of the venue's headline score (`paper_ratings.mean`), on its own scale, as rows show it. */
+export const SCORE_FIELDS = ['rating', ...REVIEW_SCORE_FIELDS] as const;
+export const NUMBER_FIELDS = ['year', ...SCORE_FIELDS] as const;
+export const SEARCH_FIELDS = [...TEXT_FIELDS, ...NUMBER_FIELDS, 'outcome'] as const;
 export type SearchField = (typeof SEARCH_FIELDS)[number];
 
 /** Every name a field answers to. The first spelling of each is its own name. */
@@ -41,6 +59,45 @@ const ALIASES: Record<string, SearchField> = {
   c: 'category',
   year: 'year',
   y: 'year',
+  rating: 'rating',
+  score: 'rating',
+  ...Object.fromEntries(REVIEW_SCORE_FIELDS.map((f) => [f, f])),
+  sound: 'soundness',
+  info: 'informativeness',
+  informative: 'informativeness',
+  conf: 'confidence',
+  outcome: 'outcome',
+  o: 'outcome',
+  decision: 'outcome',
+  status: 'outcome',
+};
+
+/**
+ * What `outcome:` takes: a submission's status (`lib/submissions.ts`), an accepted tier its decision names, or
+ * `pending`, still under review. Spellings below; the first of each is its own name.
+ */
+export const OUTCOME_VALUES = [
+  'withdrawn',
+  'desk_rejected',
+  'rejected',
+  'accepted',
+  'poster',
+  'spotlight',
+  'oral',
+  'pending',
+] as const;
+export type OutcomeValue = (typeof OUTCOME_VALUES)[number];
+const OUTCOME_ALIASES: Record<string, OutcomeValue> = {
+  ...Object.fromEntries(OUTCOME_VALUES.map((v) => [v, v])),
+  desk: 'desk_rejected',
+  deskrejected: 'desk_rejected',
+  'desk-rejected': 'desk_rejected',
+  reject: 'rejected',
+  accept: 'accepted',
+  review: 'pending',
+  under_review: 'pending',
+  'under-review': 'pending',
+  none: 'pending',
 };
 
 /** One line per field, for the syntax help. */
@@ -55,6 +112,24 @@ export const FIELD_HELP: { field: SearchField; aliases: string[]; example: strin
     means: 'in a category whose name contains',
   },
   { field: 'year', aliases: ['y'], example: 'year>=2026', means: 'year published' },
+  {
+    field: 'outcome',
+    aliases: ['o', 'decision', 'status'],
+    example: 'outcome:withdrawn',
+    means: 'withdrawn, desk_rejected, rejected, accepted (or oral, spotlight, poster), or pending',
+  },
+  {
+    field: 'rating',
+    aliases: ['score'],
+    example: 'rating>=5.5',
+    means: 'average review score, on the venue’s scale',
+  },
+  {
+    field: 'soundness',
+    aliases: ['sound'],
+    example: 'soundness>=2.5',
+    means: 'average of a review score: soundness, presentation, contribution, confidence and the like',
+  },
 ];
 
 /** Where words are looked for: titles and abstracts (`papers.search`), or files of a kind (`search_docs`). */
@@ -94,8 +169,10 @@ export type SearchNode =
   | { kind: 'text'; include: string[]; exclude: string[] }
   /** A text field: contains (`=`) or does not (`!=`), case-insensitively. */
   | { kind: 'match'; field: (typeof TEXT_FIELDS)[number]; op: '=' | '!='; value: string }
-  /** `value` is a whole number, as a string. */
-  | { kind: 'compare'; field: (typeof NUMBER_FIELDS)[number]; op: CompareOp; value: string };
+  /** `value` is a plain decimal, as a string: a year, or a mean review score. */
+  | { kind: 'compare'; field: (typeof NUMBER_FIELDS)[number]; op: CompareOp; value: string }
+  /** The paper has a submission with this outcome (`=`), or has none (`!=`). */
+  | { kind: 'outcome'; op: '=' | '!='; value: OutcomeValue };
 
 export interface ParsedSearch {
   /** `null` when nothing searchable is left. */
@@ -191,6 +268,8 @@ function tokenize(input: string): Token[] {
 // ---------------------------------------------------------------------------
 
 const YEAR = /^\d{1,4}$/;
+/** A mean review score: `3`, `5.5`. */
+const SCORE = /^\d{1,3}(?:\.\d{1,3})?$/;
 
 /**
  * A websearch fragment. Quotes inside it are dropped (they would open a
@@ -221,6 +300,18 @@ function fieldNode(tok: Extract<Token, { t: 'field' }>, errors: string[]): Searc
     op = colonOp[1] as CompareOp;
     value = value.slice(colonOp[1].length).trim();
   }
+  // A score's or outcome's name with a colon and no value it takes is words, so a title such as "Confidence:
+  // calibrated…" or "Quality: a survey" still searches as one.
+  const named = field !== 'year' && !isTextField(field);
+  if (
+    named &&
+    tok.op === ':' &&
+    !colonOp &&
+    !(field === 'outcome' ? OUTCOME_ALIASES[value.toLowerCase()] : SCORE.test(value))
+  ) {
+    const f = fragment(tok.raw, false);
+    return f === null ? null : { kind: 'text', include: [f], exclude: [] };
+  }
   if (value === '') {
     errors.push(`“${tok.raw}”: no value`);
     return null;
@@ -232,8 +323,18 @@ function fieldNode(tok: Extract<Token, { t: 'field' }>, errors: string[]): Searc
     }
     return { kind: 'match', field, op, value };
   }
-  if (!YEAR.test(value)) {
-    errors.push(`“${tok.raw}”: ${field} takes a year`);
+  if (field === 'outcome') {
+    const outcome = OUTCOME_ALIASES[value.toLowerCase()];
+    if ((op !== '=' && op !== '!=') || !outcome) {
+      errors.push(
+        `“${tok.raw}”: outcome takes withdrawn, desk_rejected, rejected, accepted, oral, spotlight, poster or pending`,
+      );
+      return null;
+    }
+    return { kind: 'outcome', op, value: outcome };
+  }
+  if (field === 'year' ? !YEAR.test(value) : !SCORE.test(value)) {
+    errors.push(`“${tok.raw}”: ${field} takes ${field === 'year' ? 'a year' : 'a number'}`);
     return null;
   }
   return { kind: 'compare', field, op, value };
@@ -364,7 +465,7 @@ export function parseSearch(input: string): ParsedSearch {
         continue;
       } else if (tok.t === 'field') {
         node = fieldNode(tok, errors);
-        if (node) fields.add(ALIASES[tok.key]);
+        if (node && node.kind !== 'text') fields.add(ALIASES[tok.key]);
       } else {
         const f = fragment(tok.text, tok.t === 'phrase');
         node = f === null ? null : { kind: 'text', include: [f], exclude: [] };
@@ -384,6 +485,7 @@ export function parseSearch(input: string): ParsedSearch {
       if (n.kind === 'and' || n.kind === 'or') n.items.forEach(collect);
       else if (n.kind === 'not') collect(n.item);
       else if (n.kind === 'match' || n.kind === 'compare') fields.add(n.field);
+      else if (n.kind === 'outcome') fields.add('outcome');
     };
     if (capped.node) collect(capped.node);
   }

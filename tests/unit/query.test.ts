@@ -117,7 +117,7 @@ describe('parseSearch', () => {
               // A phrase is one quoted run; a word has no quote and no leading dash.
               expect(f).toMatch(/^("[^"]+"|[^"\s-][^"\s]*)$/);
             }
-          } else if (n.kind === 'compare') expect(n.value).toMatch(/^\d+$/);
+          } else if (n.kind === 'compare') expect(n.value).toMatch(/^\d+(\.\d+)?$/);
         };
         if (node) walk(node);
       }),
@@ -183,5 +183,48 @@ describe('reading the tree', () => {
 
   it('containsPattern escapes LIKE metacharacters', () => {
     expect(containsPattern('50%_off\\')).toBe('%50\\%\\_off\\\\%');
+  });
+});
+
+describe('review scores and outcomes', () => {
+  it('compares a mean review score, whole or decimal', () => {
+    expect(parseSearch('rating>=5.5').node).toEqual({ kind: 'compare', field: 'rating', op: '>=', value: '5.5' });
+    expect(parseSearch('score:>3').node).toEqual({ kind: 'compare', field: 'rating', op: '>', value: '3' });
+    expect(parseSearch('sound<2').node).toEqual({ kind: 'compare', field: 'soundness', op: '<', value: '2' });
+    expect(parseSearch('presentation>=3').fields).toEqual(new Set(['presentation']));
+  });
+
+  it('drops a score compared with something that is not a number', () => {
+    const { node, errors } = parseSearch('rating>=high');
+    expect(node).toBeNull();
+    expect(errors).toHaveLength(1);
+  });
+
+  it('reads an outcome by any of its spellings', () => {
+    expect(parseSearch('outcome:withdrawn').node).toEqual({ kind: 'outcome', op: '=', value: 'withdrawn' });
+    expect(parseSearch('status:desk-rejected').node).toEqual({ kind: 'outcome', op: '=', value: 'desk_rejected' });
+    expect(parseSearch('-decision:oral').node).toEqual({
+      kind: 'not',
+      item: { kind: 'outcome', op: '=', value: 'oral' },
+    });
+    expect(parseSearch('o:under_review').node).toEqual({ kind: 'outcome', op: '=', value: 'pending' });
+  });
+
+  it('keeps a title that starts with a score or outcome name as words', () => {
+    expect(parseSearch('Confidence: calibrated').node).toEqual({
+      kind: 'text',
+      include: ['Confidence:', 'calibrated'],
+      exclude: [],
+    });
+    expect(parseSearch('quality:diversity').node).toEqual({
+      kind: 'text',
+      include: ['quality:diversity'],
+      exclude: [],
+    });
+    expect(parseSearch('Confidence: calibrated').fields.size).toBe(0);
+  });
+
+  it('refuses an outcome compared by size', () => {
+    expect(parseSearch('outcome>=accepted').errors).toHaveLength(1);
   });
 });

@@ -22,7 +22,7 @@ import { DISMISSED_COOKIE, parseDismissed } from '@/lib/announcements';
 import { newPaperPath, paperIdFromText, paperPath, shortPath, sourceLinks } from '@/lib/paper-ids';
 import { parseSearch } from '@/lib/query';
 import { exampleOf, SEARCH_EXAMPLES } from '@/lib/search-examples';
-import { normalizeSearch, SEARCH_MAX_LENGTH, SEARCH_SORTS, type SearchSort } from '@/lib/search';
+import { normalizeSearch, SEARCH_MAX_LENGTH, SEARCH_SORTS, sortLabel, type SearchSort } from '@/lib/search';
 import { institutionNames } from '@/server/affiliations';
 import { currentAnnouncements } from '@/server/announcements';
 import { institutionPaths, venuePaths } from '@/server/entity-paths';
@@ -342,7 +342,7 @@ export default async function Home({
             .filter((s) => !MENU_SORTS.includes(s))
             .map((s) => (
               <ListLink key={s} href={href({ sort: s })} className={s === sort ? ON : ''}>
-                {s}
+                {sortLabel(s)}
               </ListLink>
             ))}
         </span>
@@ -361,7 +361,7 @@ export default async function Home({
             {MENU_SORTS.map((s) => (
               <PopoverClose key={s} asChild>
                 <ListLink href={href({ sort: s })} className={s === sort ? ON : ''}>
-                  sort: {s}
+                  sort: {sortLabel(s)}
                 </ListLink>
               </PopoverClose>
             ))}

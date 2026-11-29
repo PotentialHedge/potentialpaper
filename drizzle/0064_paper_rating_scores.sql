@@ -1,0 +1,1 @@
+ALTER TABLE "paper_ratings" ADD COLUMN "scores" jsonb DEFAULT '{}'::jsonb NOT NULL;

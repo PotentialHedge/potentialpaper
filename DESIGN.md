@@ -608,6 +608,14 @@ versions, the picture's words), `in:reviews` (submissions and notes) and `in:all
 one file; each hit lists its best few matching files with a snippet. `search_docs` also has `scope` and a per-file
 document number `n`; a file's blob id is checked before it is read again.
 
+Built 2026-11-29, for the readers acceptodds sends here: score filters, `rating>=5.5` on the mean headline score and
+`soundness>=2.5`, `presentation`, `confidence` and the other usual names on that field's mean, both on the paper's
+latest reviewed submission (`paper_ratings.mean` and `.scores`, migration `0064`); `outcome:` (`withdrawn`,
+`desk_rejected`, `rejected`, `accepted` or its tier `oral`, `spotlight`, `poster`, and `pending`, also spelled
+`status:` and `decision:`) on any of the paper's submissions; and the `popular` sort, "most read", by
+`pages.view_count`. A score's or outcome's name with a colon and no value it takes stays words, so "Confidence:
+calibrated" is still a title search.
+
 ### 4.11 Scaling path
 
 Decided 2026-11-16: build for one server, with seams that let each part grow on its own. GitHub's Git

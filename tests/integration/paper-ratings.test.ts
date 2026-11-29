@@ -123,3 +123,65 @@ describe('paper ratings', () => {
     expect(after.rows).toEqual([{ min: 1, max: 10 }]);
   });
 });
+
+describe('search by review scores, outcome and readers', () => {
+  const titles = async (q: string, sort: 'title' | 'popular' = 'title') =>
+    (await searchPapers({ q, sort })).hits.map((h) => h.title);
+
+  it('compares the mean headline score and each score field of the form', async () => {
+    await venue('openreview:Four', form(1, 4));
+    const a = await paper('A');
+    const b = await paper('B');
+    await paper('C: unrated');
+    await reviewed(a, 'openreview:Four', [3, 4]); // rating 3.5, confidence 5
+    await reviewed(b, 'openreview:Four', [2]);
+    await rebuildPaperRatings();
+    const { rows } = await getDb().execute<{ scores: Record<string, number> }>(
+      sql`select scores from paper_ratings where paper_id = ${a}`,
+    );
+    expect(rows[0].scores).toEqual({ rating: 3.5, confidence: 5 });
+    expect(await titles('rating>=3')).toEqual(['A']);
+    expect(await titles('rating<3')).toEqual(['B']);
+    expect(await titles('rating>=3.6')).toEqual([]);
+    expect(await titles('confidence>=5')).toEqual(['A', 'B']);
+    // No paper's form has soundness: none matches, and the unrated paper matches no comparison.
+    expect(await titles('soundness>=1')).toEqual([]);
+    expect(await titles('-rating>=3')).toEqual(['B', 'C: unrated']);
+  });
+
+  it("filters by a submission's outcome, an accepted tier by its decision", async () => {
+    await venue('openreview:Four', form(1, 4));
+    const outcomes: [string, string | null, string | null][] = [
+      ['Withdrawn', 'withdrawn', null],
+      ['Oral', 'accepted', 'Accept (oral)'],
+      ['Poster', 'accepted', 'Accept (poster)'],
+      ['Pending', 'under_review', null],
+      ['Unknown', null, null],
+    ];
+    for (const [title, status, decision] of outcomes) {
+      const id = await paper(title);
+      await getDb().execute(sql`
+        insert into submissions (paper_id, venue_id, external_id, status, decision, fetched_at)
+        values (${id}, 'openreview:Four', ${`s${++n}`}, ${status}, ${decision}, now())`);
+    }
+    expect(await titles('outcome:withdrawn')).toEqual(['Withdrawn']);
+    expect(await titles('outcome:accepted')).toEqual(['Oral', 'Poster']);
+    expect(await titles('decision:oral')).toEqual(['Oral']);
+    expect(await titles('status:pending')).toEqual(['Pending', 'Unknown']);
+    expect(await titles('-outcome:withdrawn -outcome:pending')).toEqual(['Oral', 'Poster']);
+  });
+
+  it('sorts by readers, most read first', async () => {
+    for (const [title, views] of [
+      ['Few', 2],
+      ['Many', 40],
+      ['None', 0],
+    ] as const) {
+      const id = await paper(title);
+      await getDb()
+        .execute(sql`insert into pages (id, kind, key, view_count) values (${id}, 'paper', ${title}, ${views})
+        on conflict (id) do update set view_count = excluded.view_count`);
+    }
+    expect((await searchPapers({ sort: 'popular' })).hits.map((h) => h.title)).toEqual(['Many', 'Few', 'None']);
+  });
+});
