@@ -156,6 +156,13 @@ The consumers are:
   review files loses any rows it had, so on the first deploy with it, run the review import (below) right away;
   until it and the worker are through, some pages show no submissions.
 
+### Rebuilding ratings
+
+`paper_ratings` (the rating sort, and search's `rating>=` and `soundness>=`) is written with each paper's reviews.
+After changing what it holds, as migration `0064` added `scores`, write every paper's again: `dc run --rm tools npm
+run ratings:rebuild`. Each chunk of papers is rewritten in one transaction, so ratings keep serving meanwhile; until
+a paper's chunk is done, it matches no score filter but `rating`.
+
 ### Importing OpenReview reviews
 
 Imports run outside the platform, from the `potentialpaper-tools` repo, through the import API

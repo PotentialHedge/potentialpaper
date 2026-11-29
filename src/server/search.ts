@@ -7,6 +7,7 @@ import {
   positiveText,
   prefixOf,
   requiredText,
+  type OutcomeValue,
   type SearchNode,
   type SearchScope,
   websearchOf,
@@ -179,8 +180,33 @@ function predicate(node: SearchNode, fuzzy: boolean, scopes: Scopes): SQL {
       const column = node.field === 'title' ? sql`p.title` : sql`coalesce(p.venue, '')`;
       return sql`${column} ${node.op === '=' ? sql`ilike` : sql`not ilike`} ${pattern}`;
     }
-    case 'compare':
-      return sql`coalesce(p.year ${sql.raw(COMPARE_SQL[node.op])} ${node.value}::int, false)`;
+    case 'compare': {
+      const op = sql.raw(COMPARE_SQL[node.op]);
+      if (node.field === 'year') return sql`coalesce(p.year ${op} ${node.value}::int, false)`;
+      // A paper's mean review scores: the headline one, or a field of its venue's forms (`paper_ratings.scores`). The
+      // papers that pass are found in one read of `paper_ratings`, not looked up paper by paper; a paper without a
+      // score passes no comparison.
+      const mean = node.field === 'rating' ? sql`r.mean` : sql`(r.scores ->> ${node.field})::float8`;
+      return sql`p.id in (select r.paper_id from paper_ratings r where ${mean} ${op} ${node.value}::float8)`;
+    }
+    case 'outcome': {
+      const has = sql`p.id in (select s.paper_id from submissions s where ${outcomeSql(node.value)})`;
+      return node.op === '=' ? has : sql`not ${has}`;
+    }
+  }
+}
+
+/** A submission with this outcome, on `submissions s`: its status, or an accepted tier its decision names. */
+function outcomeSql(value: OutcomeValue): SQL {
+  switch (value) {
+    case 'pending':
+      return sql`(s.status is null or s.status = 'under_review')`;
+    case 'poster':
+    case 'spotlight':
+    case 'oral':
+      return sql`(s.status = 'accepted' and s.decision ilike ${containsPattern(value)})`;
+    default:
+      return sql`s.status = ${value}`;
   }
 }
 
@@ -265,6 +291,8 @@ function ordering(sort: SearchSort, node: SearchNode | null, scopes: Scopes): SQ
       return [sql`${ratingSql} desc nulls last`, ...activity];
     case 'activity':
       return activity;
+    case 'popular':
+      return [sql`pv.view_count desc`, ...activity];
     case 'newest':
       return [sql`p.year desc nulls last`, sql`p.created_at desc`];
     case 'oldest':
@@ -434,7 +462,8 @@ function joinsOf({ sort = 'relevance', recommendScores }: SearchFilter, node: Se
   return sql`left join page_current c on c.page_id = p.id
     ${fileRanks(sort, node, scopes)}
     ${recommending ? sql`left join ${scoresTable(recommending)} rec on rec.paper_id = p.id` : sql``}
-    ${sort === 'rating' ? ratingJoins : sql``}`;
+    ${sort === 'rating' ? ratingJoins : sql``}
+    ${sort === 'popular' ? sql`join pages pv on pv.id = p.id` : sql``}`;
 }
 
 /** A list's order, ending with the paper's id so that pages never overlap. */

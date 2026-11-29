@@ -88,7 +88,13 @@ export function ArrangedTabs({
   // The tab the URL names wins (a shared link, a link to another tab on this page, the back button); a plugin's tab
   // may arrive after the page, and opens then. A link into the repo (`#repo/…`) opens its tab, even where the
   // reader hid it.
-  const linked = hashTab(useSyncExternalStore(onHashChange, () => location.hash, () => ''));
+  const linked = hashTab(
+    useSyncExternalStore(
+      onHashChange,
+      () => location.hash,
+      () => '',
+    ),
+  );
   if (linked === REPO && repo && !ids.includes(REPO)) ids.push(REPO);
   const LEAD = '';
   const tabs = lead ? [LEAD, ...ids] : ids;

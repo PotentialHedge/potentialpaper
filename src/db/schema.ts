@@ -1542,6 +1542,14 @@ export const paperRatings = pgTable(
     /** The field's range by the venue's form; `null` when the form doesn't give one. */
     min: doublePrecision('min'),
     max: doublePrecision('max'),
+    /**
+     * The same submission's mean of each score field of the venue's review forms, headline included, by the field's
+     * key (`{"soundness": 2.75, "rating": 5.5}`): what search's `soundness>=3` and the like compare (`lib/query.ts`).
+     */
+    scores: jsonb('scores')
+      .$type<Record<string, number>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
   },
   (t) => [index('paper_ratings_venue_idx').on(t.venueId)],
 );

@@ -10,10 +10,16 @@
 /** `relevance` only means something with words to rank by; without them it reads as `activity`. */
 /**
  * `rating`: by each paper's latest reviewed submission's headline score, as a share of the venue's scale
- * (`server/paper-ratings.ts`), so papers from venues that score differently compare.
+ * (`server/paper-ratings.ts`), so papers from venues that score differently compare. `popular`: by how many read
+ * its page (`pages.view_count`), "most read".
  */
-export const SEARCH_SORTS = ['relevance', 'rating', 'activity', 'newest', 'oldest', 'title'] as const;
+export const SEARCH_SORTS = ['relevance', 'rating', 'popular', 'activity', 'newest', 'oldest', 'title'] as const;
 export type SearchSort = (typeof SEARCH_SORTS)[number];
+
+/** A sort as the home list names it: `popular` is by its page's readers (`pages.view_count`). */
+export function sortLabel(sort: string): string {
+  return sort === 'popular' ? 'most read' : sort;
+}
 
 /** Longest accepted query, in characters. The API refuses longer; the UI truncates. */
 export const SEARCH_MAX_LENGTH = 200;

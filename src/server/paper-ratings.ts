@@ -33,22 +33,31 @@ export async function refreshPaperRatings(db: Writer, papers: SQL): Promise<void
       from venues v
      where v.id in (select venue_id from subs)
   `);
+  // Every score field of each venue's forms: the headline one rates the paper, all of them go into `scores`.
   const fields = venueRows.flatMap((row) => {
-    const field = headlineField(row.forms ?? {}, row.invitations);
-    if (!field) return [];
-    // A range only when the form gives a sensible one; otherwise the sort finds one.
-    const ranged = field.min !== null && field.max !== null && field.max > field.min;
-    return [{ venue: row.venue_id, key: field.key, min: ranged ? field.min : null, max: ranged ? field.max : null }];
+    const all = scoreFieldsOf(row.forms ?? {}, row.invitations);
+    return all.map((field, i) => {
+      // A range only when the form gives a sensible one; otherwise the sort finds one.
+      const ranged = field.min !== null && field.max !== null && field.max > field.min;
+      return {
+        venue: row.venue_id,
+        key: field.key,
+        min: ranged ? field.min : null,
+        max: ranged ? field.max : null,
+        headline: i === 0,
+      };
+    });
   });
 
   await db.execute(sql`delete from paper_ratings where paper_id in (${papers})`);
-  if (fields.length === 0) return;
+  if (!fields.some((f) => f.headline)) return;
   await db.execute(sql`
     with fields as (
-      select * from jsonb_to_recordset(${JSON.stringify(fields)}::jsonb) as f(venue text, key text, min float8, max float8)
+      select * from jsonb_to_recordset(${JSON.stringify(fields)}::jsonb)
+        as f(venue text, key text, min float8, max float8, headline boolean)
     ),
     scores as (
-      select s.id, s.paper_id, s.venue_id, f.key, f.min, f.max, n.created_at,
+      select s.id, s.paper_id, s.venue_id, f.key, f.min, f.max, f.headline, n.created_at,
              case when jsonb_typeof(n.content -> f.key) = 'number' then (n.content ->> f.key)::float8
                   else (regexp_match(n.content ->> f.key, ${SCORE_RE}))[1]::float8 end as score,
              (select (c ->> 'from')::float8 from jsonb_array_elements(n.score_changes) c
@@ -58,16 +67,20 @@ export async function refreshPaperRatings(db: Writer, papers: SQL): Promise<void
         join submission_notes n on n.submission_id = s.id and n.kind = 'review'
        where s.paper_id in (${papers})
     ),
-    per_submission as (
-      select id, paper_id, venue_id, key, min, max, avg(score) as mean, avg(coalesce(first, score)) as first_mean,
-             count(*)::int as reviews,
-             max(created_at) as latest
+    per_field as (
+      select id, paper_id, venue_id, key, min, max, headline, avg(score) as mean,
+             avg(coalesce(first, score)) as first_mean, count(*)::int as reviews, max(created_at) as latest
         from scores
        where score is not null
-       group by id, paper_id, venue_id, key, min, max
+       group by id, paper_id, venue_id, key, min, max, headline
+    ),
+    per_submission as (
+      select h.*, (select jsonb_object_agg(o.key, o.mean) from per_field o where o.id = h.id) as scores
+        from per_field h
+       where h.headline
     )
-    insert into paper_ratings (paper_id, venue_id, field, mean, first_mean, reviews, min, max)
-    select distinct on (paper_id) paper_id, venue_id, key, mean, first_mean, reviews, min, max
+    insert into paper_ratings (paper_id, venue_id, field, mean, first_mean, reviews, min, max, scores)
+    select distinct on (paper_id) paper_id, venue_id, key, mean, first_mean, reviews, min, max, scores
       from per_submission
      order by paper_id, latest desc, id
   `);
@@ -90,9 +103,11 @@ export function refreshVenueRatings(db: Writer, venueIds: readonly string[]): Pr
 /** Papers rated per statement by `rebuildPaperRatings`, so none runs into the statement timeout. */
 const REBUILD_CHUNK = 2000;
 
-/** Every paper's rating, from scratch, a chunk of papers at a time. */
+/**
+ * Every paper's rating, from scratch, a chunk of papers at a time, each chunk rewritten in one transaction: the
+ * ratings keep serving while it runs, each paper's old one until its new one is in.
+ */
 export async function rebuildPaperRatings(database: Database = getDb()): Promise<number> {
-  await database.execute(sql`truncate paper_ratings`);
   let after = '00000000-0000-0000-0000-000000000000';
   for (;;) {
     const { rows } = await database.execute<{ last: string | null }>(sql`
@@ -102,12 +117,14 @@ export async function rebuildPaperRatings(database: Database = getDb()): Promise
     `);
     const last = rows[0]?.last;
     if (!last) break;
-    await refreshPaperRatings(
-      database,
-      sql`select distinct paper_id from submissions where paper_id > ${after}::uuid and paper_id <= ${last}::uuid`,
-    );
+    const chunk = sql`select distinct paper_id from submissions where paper_id > ${after}::uuid and paper_id <= ${last}::uuid`;
+    await database.transaction((tx) => refreshPaperRatings(tx, chunk));
     after = last;
   }
+  // A paper no longer submitted anywhere keeps no rating.
+  await database.execute(
+    sql`delete from paper_ratings r where not exists (select from submissions s where s.paper_id = r.paper_id)`,
+  );
   const { rows } = await database.execute<{ n: number }>(sql`select count(*)::int as n from paper_ratings`);
   return rows[0].n;
 }
