@@ -72,7 +72,9 @@ async function main() {
       userId = randomUUID();
       const createdAt = new Date(row.createdAt);
       await db.transaction(async (tx) => {
-        await tx.insert(user).values({ id: userId!, name: '', email, emailVerified: true, createdAt, updatedAt: createdAt });
+        await tx
+          .insert(user)
+          .values({ id: userId!, name: '', email, emailVerified: true, createdAt, updatedAt: createdAt });
         if (row.password) {
           await tx.insert(account).values({
             id: randomUUID(),
