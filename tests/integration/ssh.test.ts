@@ -296,7 +296,7 @@ describe('git over SSH', () => {
     const { paperId, id } = await newPaper({ start: false });
     const { key } = await newPusher();
     const clone = await cloneAs(key, sshUrl(`abs/${id.value}.git`));
-    expect(readFileSync(join(clone, 'README.md'), 'utf8')).toMatch(/^# This is a paper's page/);
+    expect(readFileSync(join(clone, 'README.md'), 'utf8')).toMatch(/^# .+\n\nThe files behind this paper's page/);
     expect(git(['rev-parse', 'HEAD'], clone)).toBe(await readHead(getDb(), paperId));
   });
 

@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { getDb } from '@/db';
 import { accounts, authorClaims } from '@/db/schema';
 import { decideClaim } from '@/server/claims';
-import { countDaily, countInstitution, MIN_INSTITUTION_VISITORS } from '@/server/page-analytics';
+import { ANALYTICS_DAYS, countDaily, countInstitution, MIN_INSTITUTION_VISITORS } from '@/server/page-analytics';
 import { savePaper } from '@/server/papers';
 import { api, closePool, resetDatabase, signUp } from './helpers';
 
@@ -43,7 +43,7 @@ describe('GET /analytics', () => {
     const cookie = await author(id);
     const res = await api('GET', `/analytics?page=${id}`, { cookie });
     expect(res.status).toBe(200);
-    expect(res.body.days).toHaveLength(90);
+    expect(res.body.days).toHaveLength(ANALYTICS_DAYS);
   });
 
   it('counts views, git and time by day, each visitor once a day', async () => {
@@ -64,7 +64,13 @@ describe('GET /analytics', () => {
     const { body } = await api('GET', `/analytics?page=${id}`, { cookie });
     const day = body.days.find((d: { day: string }) => d.day === today());
     // The author's own sign-in visit is not one: they never viewed it.
-    expect(day).toEqual({ day: today(), views: 2, git: 1, agent: 0 });
+    expect(day).toEqual({
+      day: today(),
+      views: 2,
+      git: 1,
+      bots: 0,
+      botSources: { ai: 0, assistant: 0, other: 0, search: 0 },
+    });
     expect(body.totalViews).toBe(2);
     // 75 s is the 1–2 min bucket; the second report of the day is not counted.
     expect(body.time).toEqual([0, 0, 0, 1, 0, 0, 0]);
