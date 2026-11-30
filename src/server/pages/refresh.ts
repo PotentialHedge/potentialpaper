@@ -74,5 +74,5 @@ async function refreshPaths(paths: readonly string[]): Promise<void> {
   }
   if (outside.length) await revalidateInApp(outside);
   else warmSoon(paths);
-  await purgeEdge(paths);
+  purgeEdge(paths);
 }

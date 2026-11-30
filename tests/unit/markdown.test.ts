@@ -64,6 +64,13 @@ describe('rendering', () => {
     expect(href).not.toMatch(/<a |href="/);
   });
 
+  it('shows math KaTeX parses but cannot lay out as its source, rather than failing the page', () => {
+    const html = renderMarkdown('see $\\textbf{\\texttt{<x>}}$ here');
+    expect(html).toContain('class="katex-error"');
+    expect(html).toContain('\\textbf{\\texttt{&lt;x&gt;}}');
+    expect(html).toContain('here');
+  });
+
   it('moves headings down two levels and numbers the sections it splits at', () => {
     const html = renderMarkdown(PAGE, 'community');
     expect(html).toContain('<h3 id="community-1" data-section="1">Summary</h3>');

@@ -30,7 +30,14 @@ import { viewerFromHeaders } from '@/server/auth';
 import { findPaper, PAPER_SOURCES } from '@/server/papers';
 import { canRecommend, recommendationScores } from '@/server/recommendations';
 import { siteUrl } from '@/server/site';
-import { SEARCH_PAGE_SIZE, searchPapersShared, topVenues, type SearchFilter, type SearchHit } from '@/server/search';
+import {
+  isStatementTimeout,
+  SEARCH_PAGE_SIZE,
+  searchPapersShared,
+  topVenues,
+  type SearchFilter,
+  type SearchHit,
+} from '@/server/search';
 
 export const dynamic = 'force-dynamic';
 
@@ -129,6 +136,7 @@ export default async function Home({
   const pins = me !== null && !q && !onlyFollowed;
   const browse = { venue, sort: searchSort };
   const [all, mine, followed, topVenueList, announced, institutions] = await Promise.all([
+    // A search the database gives up on (common words in a phrase, across every review) says so, not a broken page.
     pageOf(sp.page, SEARCH_PAGE_SIZE, {
       q,
       venue: venueFilter,
@@ -137,6 +145,9 @@ export default async function Home({
       exceptAuthoredBy: pins ? me : null,
       exceptFollowedBy: pins ? me : null,
       recommendScores,
+    }).catch((err: unknown) => {
+      if (!q || !isStatementTimeout(err)) throw err;
+      return { hits: [], total: 0, page: 1, pages: 1, tooSlow: true };
     }),
     pins ? pageOf(sp.mpage, MINE_PAGE, { ...browse, authoredBy: me }) : null,
     pins ? pageOf(sp.fpage, FOLLOWING_PAGE, { ...browse, followedBy: me, exceptAuthoredBy: me }) : null,
@@ -394,9 +405,11 @@ export default async function Home({
       {all.total + pinnedCount === 0 &&
         (q ? (
           <div className={ui.empty}>
-            {onlyFollowed
-              ? `No papers you follow match “${q}”.`
-              : `No papers match “${q}”. An arXiv id or DOI also finds papers new to us.`}
+            {'tooSlow' in all
+              ? `This search took too long. Try rarer words, or fewer words in quotes.`
+              : onlyFollowed
+                ? `No papers you follow match “${q}”.`
+                : `No papers match “${q}”. An arXiv id or DOI also finds papers new to us.`}
           </div>
         ) : onlyFollowed ? (
           <div className={ui.empty}>No papers you follow here. Follow one with ☆ on its page.</div>

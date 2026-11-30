@@ -416,18 +416,22 @@ async function orderedList(
   scopes: Scopes,
   database: Database,
 ): Promise<OrderedList> {
+  // Counted only when the kept stretch is full: a list shorter than it is its own count. A phrase in reviews reads
+  // every review with its words (seconds, for common ones), and counting at once beside it read them twice.
   const read = async (fuzzy: boolean): Promise<OrderedList> => {
     const where = whereOf(filter, node, fuzzy, scopes);
-    const [{ rows: counted }, { rows }] = await Promise.all([
-      database.execute<{ total: number }>(sql`select count(*)::int as total from papers p where ${where}`),
-      database.execute<{ id: string }>(sql`
-        select p.id from papers p ${joinsOf(filter, node, scopes)}
-        where ${where}
-        order by ${orderOf(filter, node, scopes)}
-        limit ${LIST_KEPT}
-      `),
-    ]);
-    return { ids: rows.map((r) => r.id), total: counted[0].total, fuzzy };
+    const { rows } = await database.execute<{ id: string }>(sql`
+      select p.id from papers p ${joinsOf(filter, node, scopes)}
+      where ${where}
+      order by ${orderOf(filter, node, scopes)}
+      limit ${LIST_KEPT}
+    `);
+    const ids = rows.map((r) => r.id);
+    if (ids.length < LIST_KEPT) return { ids, total: ids.length, fuzzy };
+    const { rows: counted } = await database.execute<{ total: number }>(
+      sql`select count(*)::int as total from papers p where ${where}`,
+    );
+    return { ids, total: counted[0].total, fuzzy };
   };
   const words = await read(false);
   return words.total === 0 && scopes.paper && hasPlainWords(node) ? read(true) : words;
@@ -595,6 +599,12 @@ async function withMatches(
     const entry = byPaper.get(hit.id);
     return { ...bare(hit), matches: entry?.matches ?? [], matchCount: entry?.total ?? 0 };
   });
+}
+
+/** Whether the database gave up on a statement for taking too long (the pool's `statement_timeout`). */
+export function isStatementTimeout(err: unknown): boolean {
+  for (let e = err; e instanceof Error; e = e.cause) if ((e as { code?: unknown }).code === '57014') return true;
+  return false;
 }
 
 const topVenuesCache = ttlCache<string[]>(10 * 60_000, 20);

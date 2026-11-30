@@ -41,7 +41,7 @@ async function drain(): Promise<void> {
         await res.arrayBuffer();
         // The refresh purged the edge before Next dropped its copy (it does once the request that asked has answered),
         // so a reader in between may have put the old page back at the edge: purged again, now that Next has the new.
-        if (res.ok) await purgeEdge([path]);
+        if (res.ok) purgeEdge([path]);
       } catch (err) {
         console.error('warm', path, err instanceof Error ? err.message : err);
       }

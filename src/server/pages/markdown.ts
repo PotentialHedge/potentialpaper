@@ -40,8 +40,19 @@ const MATH_OPTIONS: katex.KatexOptions = {
   output: 'htmlAndMathml',
 };
 
+/**
+ * `throwOnError: false` covers only TeX KaTeX can't parse. Some TeX it parses still throws while it is laid out, such
+ * as `\textbf{\texttt{x}}` (it has no bold typewriter font), and would fail the whole page: shown as KaTeX shows
+ * an error instead, the source in red.
+ */
 function renderMath(tex: string, displayMode: boolean): string {
-  return katex.renderToString(tex, { ...MATH_OPTIONS, displayMode });
+  try {
+    return katex.renderToString(tex, { ...MATH_OPTIONS, displayMode });
+  } catch (err) {
+    const title = err instanceof Error ? err.message : String(err);
+    const escape = MarkdownIt().utils.escapeHtml;
+    return `<span class="katex-error" title="${escape(title)}" style="color:#cc0000">${escape(tex)}</span>`;
+  }
 }
 
 /** `$…$`, as Pandoc reads it: no space inside either `$`, and no digit straight after the closing one. */
