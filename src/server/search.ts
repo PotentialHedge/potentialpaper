@@ -128,9 +128,13 @@ function scopesOf(set: ReadonlySet<SearchScope>): Scopes {
   return { paper: set.has('paper'), files: [...set].filter((s): s is Exclude<SearchScope, 'paper'> => s !== 'paper') };
 }
 
-/** Papers with a file in scope whose words match `q`, through the GIN index on `search_docs.tsv`. */
+/**
+ * Papers with a file in scope whose words match `q`, through the GIN index on `search_docs.tsv`, read once. `offset 0`
+ * keeps the planner from checking each paper's files instead: it guesses a phrase of common words matches thousands of
+ * files, and a phrase that matched 11 of them was checked against each of a venue's 41,000 papers, 12 s; read once, 3.
+ */
 function inFiles(q: SQL, scopes: Scopes): SQL {
-  return sql`p.id in (select d.page_id from search_docs d where d.scope = any(${sql.param(scopes.files)}::text[]) and d.tsv @@ ${q})`;
+  return sql`p.id in (select d.page_id from search_docs d where d.scope = any(${sql.param(scopes.files)}::text[]) and d.tsv @@ ${q} offset 0)`;
 }
 
 /** Papers whose title and abstract, or files in scope, match `q`; `title` also lets a misspelled title in. */
