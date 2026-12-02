@@ -105,7 +105,7 @@ then migrate and start as above.
 
 ## Git LFS
 
-PDFs and pictures in page repos are Git LFS pointers (DESIGN.md §4.3), served by the app at each clone address's
+The picture in a page repo is a Git LFS pointer, as versions' PDFs were before layout 8 (DESIGN.md §4.3), served by the app at each clone address's
 `info/lfs/` (`src/server/git/lfs.ts`). Nothing to run for it: downloads go straight to R2's public addresses, and
 uploads are `PUT`s of at most 40 MB through Cloudflare (whose limit is 100 MB) to the app.
 
@@ -129,13 +129,28 @@ name the venue's page; then every page's projection is rebuilt), then `scripts/p
 moved, the review projection skips its `submission/1` files, so run it straight away. `-- --dry-run` lists what it
 would change. It is safe to run again.
 
+## PDF links: layout 8
+
+**Once, when deploying the move to it** (`LAYOUT_VERSION` 8, migration `0065_pdf_links`): the migration creates
+`pdf_links` and fills it with every PDF a page has now, with its known hash, so nothing is downloaded again. Straight
+after `dc up -d app worker ingest`, run `dc run --rm tools npm run pages:migrate-pdf-links` (a system commit per page:
+each `versions/<id>.pdf` goes, and its version's file links to the PDF, `"pdf": { "url" }`: where it was copied from
+when that is the PDF itself, such as OpenReview's, else its address in R2; a paper's `README.md` is brought up to date;
+every `metadata.json` says layout 8), then `scripts/purge-edge-cache.sh`. Nothing is deleted from R2. Until a page is
+moved its PDFs keep working as before; only adding a new `versions/<id>.pdf` is refused. `-- --dry-run` lists what it
+would change. It is safe to run again.
+
 ## PDF ingest
 
-The `ingest` service runs `npm run pdfs:ingest -- --watch` from the tools image (which has poppler): every
-minute it runs each stage that is missing or out of date (text and emails of page 1, cover) on every PDF a page
-points at, recording results in `pdf_documents`. `dc logs -f ingest` shows its progress. For a one-off rerun,
-`dc run --rm tools npm run pdfs:ingest -- --stage emails --force` or `-- --sha <sha256>`; `-- --help` lists the
-rest. It needs the `R2_*` keys for covers.
+The `ingest` service runs `npm run pdfs:ingest -- --watch` from the tools image (which has poppler): every minute it
+fetches each PDF link a page's versions have that it has not fetched (`pdf_links`), to a temporary file it deletes
+after, politely (one request at a time per host; one every 3 s to arXiv, 2 s to OpenReview, 1 s elsewhere; public
+`https:` addresses only), and runs each stage that is missing or out of date (text and emails of page 1, whole text,
+cover) on every PDF a page links to, recording results in `pdf_documents` by the bytes' hash. Only derived data is
+kept, not the PDF. A link that fails is retried after 10 minutes, 40, then about 3 hours, and then left with its error
+in `pdf_links.error` until it changes. `dc logs -f ingest` shows its progress. For a one-off rerun,
+`dc run --rm tools npm run pdfs:ingest -- --stage emails --force`, `-- --sha <sha256>` or `-- --url <link>` (fetches
+that link again); `-- --help` lists the rest. It needs the `R2_*` keys for covers.
 
 ## Outbox consumers
 

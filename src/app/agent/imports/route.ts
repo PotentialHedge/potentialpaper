@@ -34,8 +34,8 @@ Send the token as \`Authorization: Bearer pp_live_…\`. Only a bot's token reac
 ## Versions and PDFs
 
 - \`POST ${api}/imports/versions\` \`{ paper, versions: [{ label, kind, url, date?, title?, abstract?, submissions? }], relabel? }\`: folds the source's versions into the page's by address. One already there takes what the source says now and keeps what people wrote; the rest are added.
-- \`POST ${api}/files\`, multipart with the PDF as \`file\`: stores it, and answers its \`url\`.
-- \`POST ${api}/imports/pdfs\` \`{ paper, pdf: { url, license, source }, at: { url, label } }\`: makes the stored PDF the PDF of the version at \`at.url\` (its address, or a forum one of its submissions names), or of a new version there.
+- \`POST ${api}/imports/pdfs\` \`{ paper, pdf: { url, license }, at: { url, label } }\`: makes \`pdf.url\`, the link to the PDF where the source has it (\`https://openreview.net/pdf?id=…\`), the PDF of the version at \`at.url\` (its address, or a forum one of its submissions names), or of a new version there. The site fetches it once for its text and cover; send no copy.
+- A PDF the source doesn't serve can be uploaded first, \`POST ${api}/files\` multipart with the PDF as \`file\`, and linked by the \`url\` it answers (with \`pdf.source\`, where it came from).
 
 ## Links
 

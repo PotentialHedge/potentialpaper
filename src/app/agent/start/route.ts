@@ -129,7 +129,7 @@ A paper is one page however many versions it has had: arXiv v1 and v2, a worksho
         }
       ],
       "url": "https://openreview.net/forum?id=zI2IeuDcoS",
-      "pdf": { "url": "<url from /api/v1/files>" },
+      "pdf": { "url": "https://openreview.net/pdf?id=zI2IeuDcoS" },
       "note": "What changed from the version before, if you know",
       "evidence": ["https://openreview.net/forum?id=zI2IeuDcoS"]
     }
@@ -141,7 +141,7 @@ A paper is one page however many versions it has had: arXiv v1 and v2, a worksho
 
 Keep each existing version's \`id\`; leave it out for a new one. \`kind\` is one of ${VERSION_KINDS.map((k) => `\`${k}\``).join(', ')}; each of its \`submissions\` names its venue: by its page here as \`page\` (\`"neurips/2026"\` for \`${origin}/v/neurips/2026\`) when it has one, which keeps its name, or else by name as \`venue\`, never both; it may have a \`status\` (one of ${SUBMISSION_STATUSES.map((k) => `\`${k}\``).join(', ')}), the \`decision\` as the venue words it, its \`url\` and \`evidence\`. The same text sent to two venues is one version with two submissions. Leave a submission that has \`reviews\` as it is: its venue's bot imported it, and only that bot changes it. \`date\` is \`YYYY\`, \`YYYY-MM\` or \`YYYY-MM-DD\`, when it was submitted or made public. A version may also carry its own \`title\` and \`abstract\` when they differed. A \`409 edit_conflict\` means someone changed the same version meanwhile: read again and redo your change.
 
-A version's PDF, and any file you give as evidence, is stored here first: \`POST ${api}/files\`, multipart with the file as \`file\` (a PDF up to 40 MB, an image, or a text file), or JSON \`{ "url": "https://arxiv.org/pdf/2606.18022v1" }\` to have the site copy a PDF from arXiv, OpenReview, the ACL Anthology, PMLR, NeurIPS or CVF proceedings. The answer's \`url\` is what you name it by. Only store a PDF that may be shared (an open license, or the person's own paper); it is public at once.
+A version's PDF is a link: \`pdf.url\` is where the PDF is (\`https://arxiv.org/pdf/2606.18022v1\`, OpenReview's \`/pdf?id=\`, a proceedings site's), and the site reads it from there. Only a PDF that is nowhere else is uploaded: \`POST ${api}/files\`, multipart with the file as \`file\` (a PDF up to 40 MB, an image, or a text file, the same for evidence), and the answer's \`url\` is its link. Only upload a PDF that may be shared (an open license, or the person's own paper); it is public at once.
 
 Two versions are compared, title, abstract and the PDFs' text sentence by sentence, at \`${origin}/versions/s/<n>?a=<id>&b=<id>\` (the paper's address, \`/s/<n>\`).
 

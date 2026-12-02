@@ -40,7 +40,8 @@ in the spirit of VS Code extensions.
 
 ### Not in the first version
 
-- Hosting PDFs. We link out, which avoids a large copyright problem.
+- Hosting PDFs. We link out, which avoids a large copyright problem: a version's PDF is a link (§3, §4.3), and an
+  upload is kept only because someone chose to share that copy.
 - Formal review scores or reputation systems. An extension can experiment with these first.
 - Real-time co-editing.
 
@@ -87,9 +88,15 @@ one version with two submissions, and a version sent nowhere has none (decided 2
 a decision is kept.** A bot that imports a venue's reviews (`reviews/<source>/<submission>/`, below) records the
 decision in the version's entry, names its folder there as `reviews`, and is the only one, with admins, who changes
 that entry (`check.ts`); `submission.json` holds no decision. **Every PDF is a version's**: there is no paper PDF
-of its own, and the page shows its newest version's. Anyone verified edits versions (with evidence), the system
-imports them from OpenReview and arXiv (`import-versions` in `potentialpaper-tools`), and `/versions/<paper>?a=&b=` compares
-two: title, abstract, and the PDFs' text sentence by sentence, from the ingest's `fulltext` stage.
+of its own, and the page shows its newest version's. **A version's PDF is a link** (decided 2026-12-02), `"pdf":
+{ "url", "source", "license" }` in its file: wherever the PDF is (arXiv's, OpenReview's, a proceedings site's), or,
+for one uploaded here, its address in R2 (by SHA-256). The version's file is the one place the link is kept; the
+page's PDF and every listing derive from it. A paper from arXiv starts with each arXiv version linking to
+`https://arxiv.org/pdf/<id>v<n>`. The ingest service fetches each link once, keeps what it derives from the bytes
+(page 1's text and addresses, the whole text, the cover) and not the bytes (§4.9). Anyone verified edits versions
+(with evidence), the system imports them from OpenReview and arXiv (`import-versions` in `potentialpaper-tools`), and
+`/versions/<paper>?a=&b=` compares two: title, abstract, and the PDFs' text sentence by sentence, from the ingest's
+`fulltext` stage.
 
 ```
 papers(id ulid pk, title, authors jsonb, abstract, year, venue, created_at, merged_into null)
@@ -207,8 +214,7 @@ paper.json                      the paper: { "title", "authors", "abstract", "li
 owners/10-tl-dr.md              the owners' sections (a paper's confirmed authors'), one file per section
 owners/20-results.html          … in Markdown or HTML
 community/10-tl-dr.md           the community section, the same way
-versions/v_k3x9q2ab.json        a version of the paper; the file's name is its id
-versions/v_k3x9q2ab.pdf         that version's PDF (Git LFS); every PDF of a paper is a version's
+versions/v_k3x9q2ab.json        a version of the paper, with the link to its PDF; the file's name is its id
 links/10-code.json              a link under the title: { "label", "url" }
 thumbnail.gif                   the paper's picture, in place of its PDF's first page (Git LFS;
                                 .png, .jpg, .gif, .webp or .avif, named for its type, one a page)
@@ -317,8 +323,8 @@ which repos are laid out which way. Repos from the first layout have no `"layout
 
 **`.potentialpaper/`** is the one directory that may start with a dot, at the top and spelled exactly
 so, and `.gitattributes` at the top the one file; every other path rule stays. `.gitattributes` has fixed
-content (`GITATTRIBUTES`): it marks the PDFs and the picture `filter=lfs`, and nothing else, since an
-attribute can name a filter and filters run programs on a clone.
+content (`GITATTRIBUTES`): it marks the picture `filter=lfs` (and `versions/*.pdf`, which pages had before layout
+8), and nothing else, since an attribute can name a filter and filters run programs on a clone.
 
 **Permissions are rules on paths**, checked in one place:
 
@@ -376,19 +382,23 @@ These rules are checked inside `commitPage` (`server/demos/attach.ts`), so they 
 Each demo is served from a host of its own on a separate domain, `<snapshot>.ppusercontent.com` (`lib/demos.ts`),
 so it shares no site with the app and no origin with another demo.
 
-**Media is Git LFS.** PDFs and the picture don't go in git: their bytes go to R2, keyed by SHA-256, and
-the repo has a Git LFS pointer (`version …`, `oid sha256:…`, `size …`), so a clone with `git lfs`
-installed has the files and `git add` of one stores a pointer. `lfs_objects` records every file this
-site stored, with its type (read from its bytes) and where it is (`server/lfs.ts`); a commit's pointer
-has to name one, of the right size and kind (a PDF at a `.pdf` path, a picture of the type its name
-says), whoever commits it (`check.ts`). The bytes come in three ways: `git lfs` through the batch API
-at the clone address's `info/lfs/` (`server/git/lfs.ts`: downloads are R2 addresses, for anyone;
-uploads are a `PUT` back to the site with the push API key, kept only if they are a PDF or a picture),
-the web editors (the picture, a version's PDF uploaded or copied from an archive), and the imports.
-Pages have no LFS locks; the locks API answers 501, which `git lfs` takes as "turn lock checks off".
-Taking a file down deletes its bytes; history keeps the pointer, which then shows nothing. What the
-page shows is projected from the pointer, the JSON beside it and `lfs_objects` (`page_current.pdf`,
-`.thumbnail`, each version's `pdf`).
+**The picture is Git LFS; a PDF is a link.** The picture doesn't go in git: its bytes go to R2, keyed by SHA-256,
+and the repo has a Git LFS pointer (`version …`, `oid sha256:…`, `size …`), so a clone with `git lfs` installed has
+the file and `git add` of one stores a pointer. `lfs_objects` records every file this site stored, with its type
+(read from its bytes) and where it is (`server/lfs.ts`); a commit's pointer has to name one, of the right size and
+the type its name says, whoever commits it (`check.ts`). The bytes come in two ways: `git lfs` through the batch API
+at the clone address's `info/lfs/` (`server/git/lfs.ts`: downloads are R2 addresses, for anyone; uploads are a `PUT`
+back to the site with the push API key, kept only if they are a picture), and the picture editor. Pages have no LFS
+locks; the locks API answers 501, which `git lfs` takes as "turn lock checks off". Taking a file down deletes its
+bytes; history keeps the pointer, which then shows nothing. What the page shows is projected from the pointer, the
+JSON beside it and `lfs_objects` (`page_current.thumbnail`).
+
+A version's PDF is not a file of the page (decided 2026-12-02, layout 8): its file links to it, `"pdf": { "url" }`,
+and `page_current.pdf` and each version's `pdf` are projected from that link. An upload (`POST /api/v1/files`) still
+goes to R2 by its SHA-256, and the version links to that address. Until layout 8 a version's PDF was a Git LFS file
+beside it, `versions/<id>.pdf`; a commit may keep or delete one but not add one (`check.ts`), and
+`pages:migrate-pdf-links` moves each to a link: where it was copied from when that is the PDF itself, else its
+address in R2, whose bytes stay.
 
 ### 4.4 The write path
 
@@ -399,8 +409,8 @@ one, `recordCommit`, so no route checks anything a tree written by hand could ge
 transaction a commit:
 
 1. Checks the actor's roles, rate limits and, per changed path, permissions and the layout.
-2. Validates files (JSON shapes, the HTML allowlist, pointers) and the tree (limits, link labels, version
-   PDFs uploaded here, the picture's address, demos). Copies of GitHub demos are made only once these
+2. Validates files (JSON shapes, the HTML allowlist, pointers) and the tree (limits, link labels, no new version
+   PDF files, the picture's address, demos). Copies of GitHub demos are made only once these
    pass, before the lock.
 3. For a web edit, if `baseOid` is not the head, runs a three-way merge per file. A real conflict returns
    `409` with both versions, and the editor shows them.
@@ -585,6 +595,16 @@ on those tables put the affected papers in a queue (`org_members_due`, migration
 `org-members` task brings their membership up to date after each pass (before the statistics, which it marks). The
 `members` consumer's reset writes every paper's affiliation sources from the tables, so a rebuild covers papers that
 have no repo too.
+
+**PDFs are fetched by the ingest service**, not a consumer (`server/pdfs/ingest.ts`, the `ingest` compose service).
+Every minute it looks for links in `page_current.versions` it has not fetched (`pdf_links`, keyed by the link),
+downloads each to a temporary file (one request at a time per host, spaced as the host asks: one every three seconds
+for arXiv; only public `https:` addresses), records the bytes' SHA-256 and size, runs its stages on them and deletes
+the file. What the stages derive is kept per distinct PDF by hash (`pdf_documents`: page 1's text and addresses, the
+whole text for comparing versions, the cover in R2 as `cover/<sha256>.jpg`), so two links to the same bytes share it.
+A link is fetched again only when it changes (a new link is a new row) or a stage's version is raised. A link that
+keeps failing keeps its last error and is left marked broken after a few tries. Pages, claims and an org's members
+join a page's PDF to its derived data by the link (`page_current.pdf ->> 'url'` to `pdf_links` to `pdf_documents`).
 
 ### 4.10 Search
 

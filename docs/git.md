@@ -15,9 +15,9 @@ git clone https://potentialpaper.com/git/openreview/dskf2Ppd9o.git
 ```
 
 Install [Git LFS](https://git-lfs.com) first (`brew install git-lfs`, `apt install git-lfs`; Git for Windows and
-GitHub Desktop come with it) and run `git lfs install` once. The page's PDFs and its picture are kept with it, so a
-clone then has them as files. Without it the clone still works, and those files are small text "pointers"
-instead: everything else can be edited, but a PDF or picture can't be added ([below](#pdfs-and-the-picture)).
+GitHub Desktop come with it) and run `git lfs install` once. The page's picture is kept with it, so a clone then
+has it as a file. Without it the clone still works, and the picture is a small text "pointer" instead: everything
+else can be edited, but a picture can't be added ([below](#pdfs-and-the-picture)).
 
 Every paper can be cloned. A paper nobody has edited yet gets its repository when it is first cloned, with the
 files every page starts with. Its `README.md` says how the files are laid out and who may change which.
@@ -34,13 +34,12 @@ git clone ssh://git@git.potentialpaper.com:2222/abs/1706.03762.git
 | ---------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------- |
 | `community/NN-slug.md`       | the community section, one file per section            | any verified account                                                |
 | `author/NN-slug.md`          | the author section                                     | the paper's confirmed authors                                       |
-| `versions/<id>.json`         | the paper's versions                                   | any verified account                                                |
-| `versions/<id>.pdf`          | that version's PDF (Git LFS)                           | any verified account                                                |
+| `versions/<id>.json`         | the paper's versions, each with a link to its PDF      | any verified account                                                |
 | `links/NN-slug.json`         | the links under the title: `{ "label": …, "url": … }`  | its authors once the paper is claimed, else anyone                  |
 | `thumbnail.png` (or `.jpg`…) | the picture shown in place of the PDF's first page     | its authors once the paper is claimed, else anyone                  |
 | `thumbnail.json`             | the picture's words: `{ "alt": …, "caption": … }`      | as the picture                                                      |
 | `demos/<name>/index.html`, … | a demo kept in the page                                | any verified account; once the author section shows it, its authors |
-| `.potentialpaper/…`          | metadata and the paper's PDF, written by the site      | nobody but the site                                                 |
+| `.potentialpaper/…`          | metadata, written by the site                          | nobody but the site                                                 |
 | `.gitattributes`             | says which files are Git LFS; the same on every page   | nobody                                                              |
 | `prek.toml`                  | checks to run before a commit; the same on every page  | nobody                                                              |
 | `README.md`                  | how the repository is laid out; the same on every page | nobody                                                              |
@@ -50,28 +49,35 @@ in the order of their file names, so `10-summary.md` comes before `20-results.md
 `#` heading its file starts with, or else its file name. Every page starts with an empty file for each section
 it might have (`community/10-tl-dr.md`, `owners/10-tl-dr.md`, …): an empty file isn't shown, so write in one to
 add that section, and rename or delete the rest as you like. Files are plain text (UTF-8), at most 256 KB each (1 MB in `demos/`), except
-the PDFs and the picture.
+the picture.
 
 ### PDFs and the picture
 
-These are kept with Git LFS: the repository holds a pointer (the file's SHA-256 and size), and the bytes are stored
-by the site. With Git LFS installed you don't see the pointers; you work with the files:
+A version's PDF is a link in its file, wherever the PDF is:
+
+```json
+"pdf": { "url": "https://arxiv.org/pdf/2606.18022v1", "license": "CC BY 4.0" }
+```
+
+To share a PDF that is nowhere else, upload it (`POST /api/v1/files`, multipart with the PDF as `file`, at most 40
+MB) and link to the `url` it answers. The site reads each linked PDF once, for its text and cover, and keeps no copy.
+Pages from before 2026-12 kept PDFs as `versions/<id>.pdf` (Git LFS); a push may delete such a file but not add one.
+
+The picture is kept with Git LFS: the repository holds a pointer (the file's SHA-256 and size), and the bytes are
+stored by the site. With Git LFS installed you don't see the pointer; you work with the file:
 
 ```sh
-cp ~/Downloads/camera-ready.pdf versions/v_k3x9q2ab.pdf     # the PDF of the version in v_k3x9q2ab.json
 cp ~/teaser.gif thumbnail.gif                               # the picture; remove any other thumbnail.*
-git add versions/v_k3x9q2ab.pdf thumbnail.gif
-git commit -m "Add the camera-ready PDF and a teaser"
+git add thumbnail.gif
+git commit -m "Add a teaser"
 git push
 ```
 
-`git push` uploads the files first, with the same API key, then pushes the commit. A version's PDF has to sit beside
-its `.json`, and its file can say where it came from and under what license: `"pdf": { "source": "https://…",
-"license": "CC BY 4.0" }`. A PDF is at most 40 MB. The picture is a PNG, JPEG, GIF (animated too), WebP or AVIF of at
-most 8 MB, named for what it is (`thumbnail.jpg` for a JPEG), and a page has one; its alt text and caption go in
-`thumbnail.json`. To go back to the PDF's first page, remove both.
+`git push` uploads the file first, with the same API key, then pushes the commit. The picture is a PNG, JPEG, GIF
+(animated too), WebP or AVIF of at most 8 MB, named for what it is (`thumbnail.jpg` for a JPEG), and a page has one;
+its alt text and caption go in `thumbnail.json`. To go back to the PDF's first page, remove both.
 
-A PDF or picture committed without Git LFS installed is refused with a `remote:` line saying so. Install it, then
+A picture committed without Git LFS installed is refused with a `remote:` line saying so. Install it, then
 `git rm --cached <file>`, `git add <file>`, `git commit --amend` and push again.
 
 ## Make an API key that may push
@@ -146,8 +152,8 @@ fails. Git prints why, on lines starting with `remote:`.
   signature names its key: `git config commit.gpgsign false`.
 - **A one-line summary** first in the message, at most 50 commits a push. Evidence goes in trailers at the end
   of the message, one per line: `Evidence: https://…`. Lines like `Signed-off-by: Name <address>` are refused.
-- **Files the page takes**, at the paths above, and only where your account may write. A PDF or the picture has to
-  be a Git LFS pointer to a file uploaded to the site, which `git push` does when Git LFS is installed.
+- **Files the page takes**, at the paths above, and only where your account may write. The picture has to be a Git
+  LFS pointer to a file uploaded to the site, which `git push` does when Git LFS is installed.
 
 When the push goes through, the page shows the new text at once, and its history lists your commits with the
 same ids as in your clone.
