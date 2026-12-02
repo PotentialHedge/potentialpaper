@@ -43,7 +43,10 @@ export function decodeText(bytes: Uint8Array): string | null {
   }
 }
 
-/** The paths that are kept with Git LFS (`src/server/pages/rules.ts`, `lfsKindOf`). */
+/** A version's PDF, `versions/<id>.pdf`: a link in `versions/<id>.json` since layout 8, which an upload fills in. */
+const VERSION_PDF = /^versions\/([^/]+)\.pdf$/;
+
+/** The paths that are kept with Git LFS (`src/server/pages/rules.ts`, `lfsKindOf`); a version's PDF only from before. */
 export function isLfsPath(path: string): boolean {
   return (
     path === '.potentialpaper/paper.pdf' ||
@@ -264,6 +267,11 @@ export class Store {
   async write(path: string, bytes: Uint8Array): Promise<void> {
     const reason = this.readonlyReason(path);
     if (reason) throw vscode.FileSystemError.NoPermissions(`${path}: ${reason}`);
+    const version = VERSION_PDF.exec(path)?.[1];
+    if (version && !decodeText(bytes)?.startsWith('version https://git-lfs.github.com/spec/v1')) {
+      await this.uploadVersionPdf(version, bytes);
+      return;
+    }
     const original = await this.originalFor(path);
     if (isLfsPath(path)) {
       const text = decodeText(bytes);
@@ -282,10 +290,38 @@ export class Store {
     const text = decodeText(bytes);
     if (text === null) {
       throw vscode.FileSystemError.NoPermissions(
-        `${path}: pages hold text files; a picture goes in thumbnail.png (or .jpg, .gif, .webp, .avif), a PDF in versions/<id>.pdf`,
+        `${path}: pages hold text files; a picture goes in thumbnail.png (or .jpg, .gif, .webp, .avif), and a version's PDF is a link in versions/<id>.json (drop the PDF on versions/<id>.pdf to upload it)`,
       );
     }
     this.set(path, text, original);
+  }
+
+  /**
+   * A PDF dropped on `versions/<id>.pdf`: a version links to its PDF, so it is uploaded to the site, and the address
+   * it answers goes in the version's file as `pdf.url`. No file is made at that path.
+   */
+  private async uploadVersionPdf(id: string, bytes: Uint8Array): Promise<void> {
+    const json = `versions/${id}.json`;
+    if (!this.exists(json)) {
+      throw vscode.FileSystemError.FileNotFound(`${json}: add the version first; its PDF is a link in that file`);
+    }
+    const text = decodeText(await this.read(json)) ?? '';
+    let version: Record<string, unknown>;
+    try {
+      version = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      throw vscode.FileSystemError.NoPermissions(`${json} is not valid JSON; fix it, then add the PDF again`);
+    }
+    const stored = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: `Uploading the PDF of ${json}…` },
+      () => this.api.uploadFile(bytes, `${id}.pdf`),
+    );
+    const pdf = version.pdf && typeof version.pdf === 'object' ? (version.pdf as Record<string, unknown>) : {};
+    const { url: _old, ...rest } = pdf;
+    void _old;
+    version.pdf = { url: stored.url, ...rest };
+    await this.write(json, encoder.encode(`${JSON.stringify(version, null, 2)}\n`));
+    void vscode.window.showInformationMessage(`Uploaded. ${json} links to it as its PDF.`);
   }
 
   async delete(path: string): Promise<void> {

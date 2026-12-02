@@ -124,7 +124,14 @@ export class Api {
     });
   }
 
-  /** Stores a PDF or picture for a Git LFS path; the answer is the pointer to write there. */
+  /** Uploads a file to the site (`POST /api/v1/files`): a version's PDF, which the version then links to. */
+  async uploadFile(bytes: Uint8Array, name: string): Promise<{ url: string; sha256: string; bytes: number }> {
+    const form = new FormData();
+    form.set('file', new Blob([bytes as BlobPart]), name);
+    return this.send('files', { method: 'POST', body: form });
+  }
+
+  /** Stores a picture for a Git LFS path; the answer is the pointer to write there. */
   async store(path: string, bytes: Uint8Array): Promise<{ pointer: string; sha256: string; bytes: number }> {
     const form = new FormData();
     form.set('scheme', this.paper.scheme);
