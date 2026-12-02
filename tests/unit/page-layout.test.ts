@@ -488,7 +488,8 @@ describe('the move to PDF links (layout 8)', () => {
     expect(pdfLinkFrom('https://proceedings.mlr.press/v202/x23a/x23a.pdf')).toBe(
       'https://proceedings.mlr.press/v202/x23a/x23a.pdf',
     );
-    expect(pdfLinkFrom('https://openreview.net/forum?id=Abc')).toBeNull();
+    expect(pdfLinkFrom('https://openreview.net/forum?id=Abc')).toBe('https://openreview.net/pdf?id=Abc');
+    expect(pdfLinkFrom('https://openreview.net/group?id=ICLR.cc')).toBeNull();
     expect(pdfLinkFrom('http://example.org/a.pdf')).toBeNull();
     expect(pdfLinkFrom(undefined)).toBeNull();
   });

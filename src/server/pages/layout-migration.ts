@@ -380,7 +380,7 @@ export interface KnownLink {
 
 /**
  * The address a PDF copied from `source` can be linked at there: the source itself when it is the PDF (arXiv's or
- * OpenReview's PDF, any `.pdf`), arXiv's PDF for its abstract page; else `null`, and the copy here is linked to.
+ * OpenReview's PDF, any `.pdf`), arXiv's PDF for its abstract page, OpenReview's for its forum; else `null`, and the copy here is linked to.
  */
 export function pdfLinkFrom(source: string | undefined): string | null {
   const url = source ? URL.parse(source) : null;
@@ -390,7 +390,9 @@ export function pdfLinkFrom(source: string | undefined): string | null {
     const id = /^\/(?:abs|pdf)\/(.+?)(?:\.pdf)?\/?$/.exec(url.pathname)?.[1];
     return id ? `https://arxiv.org/pdf/${id}` : null;
   }
-  if (host === 'openreview.net' && url.pathname === '/pdf' && url.searchParams.get('id')) return url.href;
+  // A forum's PDF is at `/pdf?id=` with the same id: the imports copied it from there (`attach-pdfs`).
+  const forum = host === 'openreview.net' && (url.pathname === '/pdf' || url.pathname === '/forum');
+  if (forum && url.searchParams.get('id')) return `https://openreview.net/pdf?id=${url.searchParams.get('id')}`;
   return /\.pdf$/i.test(url.pathname) ? url.href : null;
 }
 
