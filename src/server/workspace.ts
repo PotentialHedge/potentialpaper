@@ -179,12 +179,9 @@ export async function storeWorkspaceFile(
   database: Database = getDb(),
 ): Promise<{ pointer: string; sha256: string; bytes: number }> {
   if (!lfsKindOf(path)) {
-    throw new ApiError(
-      422,
-      'validation_error',
-      `${path} is not the picture's path (thumbnail.png and the like)`,
-      { path },
-    );
+    throw new ApiError(422, 'validation_error', `${path} is not the picture's path (thumbnail.png and the like)`, {
+      path,
+    });
   }
   // Storing is slow and leaves a file behind, so only for someone the commit would take it from.
   await checkMayWrite(database, pageId, actor, [path]);
