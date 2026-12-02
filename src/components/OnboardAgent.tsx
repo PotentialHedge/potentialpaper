@@ -96,7 +96,7 @@ export function OnboardAgent({
  * The agent screen's prompt (`AgentPromptButton`): `AgentPromptField`, made as it opens. A signed-in viewer's carries
  * a one-time code, which replaces the plain prompt once it comes.
  */
-export function AgentPromptBox() {
+export function AgentPromptBox({ variant }: { variant?: string } = {}) {
   const [prompt, setPrompt] = useState('');
 
   useEffect(() => {
@@ -118,5 +118,5 @@ export function AgentPromptBox() {
   }, []);
 
   // No caption: the screen's title says what to do with it.
-  return <AgentPromptField prompt={prompt} label="" big where="tutorial" />;
+  return <AgentPromptField prompt={prompt} label="" big where="tutorial" variant={variant} />;
 }

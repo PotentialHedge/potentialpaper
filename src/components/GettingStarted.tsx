@@ -93,8 +93,8 @@ export function OnboardAgentButton({ onClick }: { onClick: () => void }) {
 }
 
 /** `agentPromptStep`'s prompt, to copy (`AgentPromptBox`). */
-export function AgentPromptButton() {
-  return <AgentPromptBox />;
+export function AgentPromptButton({ variant }: { variant?: string } = {}) {
+  return <AgentPromptBox variant={variant} />;
 }
 
 /** A step's illustration, faded towards the top, as if it rose out of the page. */

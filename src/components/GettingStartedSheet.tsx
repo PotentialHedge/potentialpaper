@@ -170,7 +170,7 @@ export function GettingStartedSheet({
  * The home page's "Onboard your agent" button (`HomeNextStep`): the tour's agent screen (`agentPromptStep`) on
  * its own, in the same modal or bottom sheet, whose button copies the prompt.
  */
-export function OnboardAgentSheet() {
+export function OnboardAgentSheet({ variant }: { variant?: string }) {
   const [open, setOpen] = useState(false);
   const step = agentPromptStep();
   return (
@@ -178,7 +178,7 @@ export function OnboardAgentSheet() {
       open={open}
       onOpenChange={(value) => {
         setOpen(value);
-        if (value) track('tutorial_opened', { target: 'agent' });
+        if (value) track('tutorial_opened', { target: 'agent', variant });
       }}
     >
       <SheetTrigger type="button" className={`${ui.btn({ inline: true, flush: true })} shrink-0`}>
@@ -189,7 +189,7 @@ export function OnboardAgentSheet() {
         <SheetTitle className={`mt-4 ${STEP_TITLE}`}>{step.title}</SheetTitle>
         <TutorialText step={step} />
         <div className="mt-6">
-          <AgentPromptButton />
+          <AgentPromptButton variant={variant} />
         </div>
       </SheetContent>
     </Sheet>

@@ -12,11 +12,14 @@ export function AgentPromptField({
   label = 'Paste into your AI agent:',
   big = false,
   where,
+  variant,
 }: {
   prompt: string;
   /** Where it is shown, for analytics ('onboard', 'edit', 'missing', 'tutorial'). */
   where: string;
   label?: string;
+  /** The A/B arm the prompt was reached from, for analytics (`lib/agent-reminder.ts`). */
+  variant?: string;
   /** "Copy the prompt", a big button under it, instead of the small Copy bar. */
   big?: boolean;
 }) {
@@ -28,7 +31,7 @@ export function AgentPromptField({
         caption={label}
         marker="prompt"
         bigButton={big ? BIG_BUTTON : undefined}
-        onCopied={() => track('agent_prompt_copied', { target: where })}
+        onCopied={() => track('agent_prompt_copied', { target: where, variant })}
       />
     </div>
   );

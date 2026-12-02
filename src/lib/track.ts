@@ -43,6 +43,10 @@ export type EventName =
   | 'tutorial_opened'
   | 'tutorial_step'
   | 'tutorial_finished'
+  // the home page's box asking a signed-in reader without an agent to onboard one, on screen (`variant` its arm)
+  | 'agent_reminder_shown'
+  // and, once per browser that saw it, the home page finding the reader's account has an agent now (`variant`)
+  | 'agent_reminder_converted'
   // a prompt for an AI agent copied (`target` says where), and an agent's connection answered
   | 'agent_prompt_copied'
   | 'agent_connect_approved'
@@ -199,6 +203,8 @@ export interface EventData {
   position?: number;
   /** One of the search box's example searches, by its id (`lib/search-examples.ts`): our words, not a reader's. */
   example?: string;
+  /** An A/B test's arm, by its code in our own vocabulary (`lib/agent-reminder.ts`: 'read' | 'contribute'). */
+  variant?: string;
 }
 
 type Umami = { track: (name: string, data?: Record<string, unknown>) => unknown };
