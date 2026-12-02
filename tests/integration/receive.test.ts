@@ -193,22 +193,22 @@ describe('a bad tree is refused, whoever made it', () => {
       /two links are called/,
     ],
     [
-      'a version whose PDF was never uploaded',
+      "a version's PDF as a Git LFS file, which is a link now",
       {
         'versions/v_test0001.json': `${JSON.stringify({ kind: 'preprint', label: 'v1' })}\n`,
         'versions/v_test0001.pdf': `version https://git-lfs.github.com/spec/v1\noid sha256:${SHA}\nsize 1000\n`,
       },
       422,
-      /versions\/v_test0001\.pdf: the file with sha256 c+ isn't stored here; push with Git LFS installed/,
+      /versions\/v_test0001\.pdf: a version's PDF is a link now: put its address in versions\/v_test0001\.json/,
     ],
     [
-      'a PDF that is not a Git LFS pointer',
+      "a version's PDF as itself",
       {
         'versions/v_test0001.json': `${JSON.stringify({ kind: 'preprint', label: 'v1' })}\n`,
         'versions/v_test0001.pdf': '%PDF-1.4\n\u0000\u00ff',
       },
       422,
-      /versions\/v_test0001\.pdf has to be a Git LFS pointer: install Git LFS/,
+      /versions\/v_test0001\.pdf: a version's PDF is a link now/,
     ],
     [
       'a picture from elsewhere',
@@ -618,29 +618,28 @@ describe('the commit path, for web edits too', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('refuses a version PDF that was not uploaded, and takes one that was', async () => {
+  it("refuses a version's PDF as a file of the page, even one uploaded here, and takes it as a link", async () => {
     const paperId = await newPaper();
     const someone = await newAccount();
     const pdf = { sha256: 'f'.repeat(64), bytes: 1234, url: '/files/paper.pdf' };
-    const version = (p: { sha256: string; bytes: number }): FileChange[] => [
-      { path: 'versions/v_pdf00001.json', content: `${JSON.stringify({ kind: 'preprint', label: 'v1' })}\n` },
-      { path: 'versions/v_pdf00001.pdf', content: encodeLfsPointer(p) },
-    ];
-    await expect(commitPage(paperId, null, someone, version(pdf), 'V', { rateLimit: NO_LIMIT })).rejects.toMatchObject({
-      status: 422,
-      message: expect.stringMatching(/isn't stored here/),
-    });
     await recordLfsObject(getDb(), { ...pdf, type: 'application/pdf' });
-    await expect(
-      commitPage(paperId, null, someone, version({ ...pdf, bytes: 99 }), 'V', { rateLimit: NO_LIMIT }),
-    ).rejects.toMatchObject({ message: expect.stringMatching(/that file has 1234 bytes, not 99/) });
-    // A picture is not a PDF, whatever it is called.
-    const gif = { sha256: 'e'.repeat(64), bytes: 10, type: 'image/gif', url: '/thumbnails/e.gif' };
-    await recordLfsObject(getDb(), gif);
-    await expect(commitPage(paperId, null, someone, version(gif), 'V', { rateLimit: NO_LIMIT })).rejects.toMatchObject({
-      message: expect.stringMatching(/is not a PDF/),
+    const json = (body: object): FileChange => ({
+      path: 'versions/v_pdf00001.json',
+      content: `${JSON.stringify({ kind: 'preprint', label: 'v1', ...body })}\n`,
     });
-    const ok = await commitPage(paperId, null, someone, version(pdf), 'V', { rateLimit: NO_LIMIT });
+    await expect(
+      commitPage(
+        paperId,
+        null,
+        someone,
+        [json({}), { path: 'versions/v_pdf00001.pdf', content: encodeLfsPointer(pdf) }],
+        'V',
+        { rateLimit: NO_LIMIT },
+      ),
+    ).rejects.toMatchObject({ status: 422, message: expect.stringMatching(/is a link now/) });
+    const ok = await commitPage(paperId, null, someone, [json({ pdf: { url: pdf.url } })], 'V', {
+      rateLimit: NO_LIMIT,
+    });
     expect(ok.status).toBe('committed');
   });
 

@@ -38,9 +38,11 @@ const workshop: PaperVersion = {
     },
   ],
   url: 'https://openreview.net/forum?id=zI2IeuDcoS',
-  pdf: { sha256: SHA, bytes: 1000, url: 'https://pdfs.example.org/pdf/x.pdf' },
+  pdf: { url: 'https://openreview.net/pdf?id=zI2IeuDcoS', license: 'CC BY 4.0' },
   evidence: ['https://openreview.net/forum?id=zI2IeuDcoS'],
 };
+/** The PDF of a version from before layout 8: a Git LFS file beside its file, `versions/<id>.pdf`. */
+const hosted = { sha256: SHA, bytes: 1000, url: 'https://pdfs.example.org/pdf/x.pdf' };
 const conference: PaperVersion = {
   id: 'v_9q2mfk3x',
   label: 'ICLR 2027',
@@ -50,21 +52,35 @@ const conference: PaperVersion = {
 };
 
 describe('versions/<id>.json', () => {
-  it('round-trips, the id in the name and a field to a line', () => {
+  it('round-trips, the id in the name, a field to a line, and the PDF as its link', () => {
     const text = encodeVersionFile(workshop);
     expect(text).not.toContain(workshop.id);
     expect(text.split('\n')[1]).toBe(`  "date": "${workshop.date}",`);
-    const { pdf: _pdf, ...withoutPdf } = workshop;
-    void _pdf;
-    expect(parseVersionFile(workshop.id, text)).toEqual({ version: withoutPdf, pdfInfo: {} });
-    expect(text).not.toContain(SHA);
+    expect(JSON.parse(text).pdf).toEqual({ url: 'https://openreview.net/pdf?id=zI2IeuDcoS', license: 'CC BY 4.0' });
+    expect(parseVersionFile(workshop.id, text)).toEqual({ version: workshop, pdfInfo: workshop.pdf });
     expect(contentProblem(versionPath(workshop.id), text)).toBeNull();
+    // Its source only when it was copied from elsewhere.
+    const same = { ...workshop, pdf: { ...workshop.pdf!, source: workshop.pdf!.url } };
+    expect(encodeVersionFile(same)).toBe(text);
+    // A version and its link is one file: nothing beside it.
+    expect(versionChanges([], [workshop]).map((c) => c.path)).toEqual(['versions/v_k3x9q2mf.json']);
+    expect(versionsIn(new Map([['versions/v_k3x9q2mf.json', text]]), () => undefined)).toEqual([workshop]);
   });
 
-  it('keeps a PDF beside its file, as a Git LFS pointer, and only its source and license inside', () => {
+  it('takes a link to a PDF anywhere on https, or an upload here; nothing else', () => {
+    const file = (pdf: unknown) => JSON.stringify({ label: 'x', kind: 'other', pdf });
+    expect(contentProblem(versionPath(workshop.id), file({ url: 'https://arxiv.org/pdf/1706.03762v7' }))).toBeNull();
+    expect(contentProblem(versionPath(workshop.id), file({ url: 'http://example.org/a.pdf' }))).toMatch(/https/);
+    expect(contentProblem(versionPath(workshop.id), file({ url: 'javascript:alert(1)' }))).toMatch(/https/);
+    expect(versionProblem({ ...workshop, pdf: { url: '/files/abc.pdf' } })).toBeNull();
+    expect(versionProblem({ ...workshop, pdf: { url: '//evil.example/x.pdf' } })).toMatch(/https/);
+    expect(versionProblem({ ...workshop, pdf: { license: 'CC BY 4.0' } })).toMatch(/https/);
+  });
+
+  it('reads a PDF kept beside its file, as a Git LFS pointer before layout 8, and writes it back the same', () => {
     const copied = {
       ...workshop,
-      pdf: { ...workshop.pdf!, source: 'https://openreview.net/pdf?id=x', license: 'CC BY 4.0' },
+      pdf: { ...hosted, source: 'https://openreview.net/pdf?id=x', license: 'CC BY 4.0' },
     };
     const text = encodeVersionFile(copied);
     expect(JSON.parse(text).pdf).toEqual({ source: 'https://openreview.net/pdf?id=x', license: 'CC BY 4.0' });
@@ -78,8 +94,18 @@ describe('versions/<id>.json', () => {
     expect(texts.get('versions/v_k3x9q2mf.pdf')).toBe(
       `version https://git-lfs.github.com/spec/v1\noid sha256:${SHA}\nsize 1000\n`,
     );
-    const read = versionsIn(texts, (sha) => (sha === SHA ? workshop.pdf!.url : undefined));
+    const read = versionsIn(texts, (sha) => (sha === SHA ? hosted.url : undefined));
     expect(read).toEqual([copied, conference]);
+    // Kept as it is while the version is: no change.
+    expect(versionChanges([copied], [{ ...copied }])).toEqual([]);
+    // A link in the file wins over a pointer beside it, and a new link replaces the pointer.
+    const linked = { ...workshop, pdf: { url: 'https://arxiv.org/pdf/1706.03762v1' } };
+    expect(versionChanges([copied], [linked])).toEqual([
+      { path: 'versions/v_k3x9q2mf.pdf', content: null },
+      { path: 'versions/v_k3x9q2mf.json', content: encodeVersionFile(linked) },
+    ]);
+    const relinked = new Map([...texts, ['versions/v_k3x9q2mf.json', encodeVersionFile(linked)]]);
+    expect(versionsIn(relinked, () => hosted.url)[0].pdf).toEqual(linked.pdf);
     // Without the bytes known here, the version shows without its PDF.
     expect(versionsIn(texts, () => undefined)[0].pdf).toBeUndefined();
     expect(versionChanges([copied], [{ ...copied, pdf: undefined }])).toEqual([
@@ -102,7 +128,7 @@ describe('versions/<id>.json', () => {
     expect(versionProblem({ ...workshop, url: 'javascript:alert(1)' })).toMatch(/address/);
     expect(versionProblem({ ...workshop, evidence: ['http://x.org'] })).toMatch(/evidence/);
     expect(versionProblem({ ...workshop, extra: 1 })).toMatch(/unknown field/);
-    expect(versionProblem({ ...workshop, pdf: { ...workshop.pdf, sha256: 'x' } })).toMatch(/SHA-256/);
+    expect(versionProblem({ ...workshop, pdf: { ...hosted, sha256: 'x' } })).toMatch(/SHA-256/);
     expect(parseVersionFile(workshop.id, '[]')).toEqual({ problem: 'is not a JSON object' });
     expect(contentProblem(versionPath('v_aaaaaaaa'), '{"id":1}\n')).toMatch(/file name/);
   });

@@ -163,7 +163,10 @@ export const ImportVersionsBody = z.object({
 
 export const ImportPdfBody = z.object({
   paper: PaperIdentifier,
-  /** `url` as `POST /api/v1/files` answered; `source`, where the bytes came from. */
+  /**
+   * `url`, the link to the PDF: where it is (`https://openreview.net/pdf?id=…`), or the address `POST /api/v1/files`
+   * answered for one uploaded. `source`, where an uploaded copy came from.
+   */
   pdf: z.object({ url: z.string().max(2000), license: z.string().max(100).nullish(), source: Url.nullish() }),
   /** The version it is the PDF of, by its address or a forum one of its submissions names; made if missing. */
   at: z.object({ url: Url, label: z.string().min(1).max(200) }),

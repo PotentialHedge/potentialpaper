@@ -167,8 +167,9 @@ export async function commitWorkspace(
 }
 
 /**
- * Stores a PDF or a picture for a Git LFS path, as `git lfs` would upload it, and gives the pointer to write
- * at that path. Nothing is committed: the pointer is, with the editor's next commit.
+ * Stores the picture for its Git LFS path, as `git lfs` would upload it, and gives the pointer to write at that path.
+ * Nothing is committed: the pointer is, with the editor's next commit. A version's PDF is a link, not a file of the
+ * page (`storeLfsUpload` refuses one).
  */
 export async function storeWorkspaceFile(
   pageId: string,
@@ -181,7 +182,7 @@ export async function storeWorkspaceFile(
     throw new ApiError(
       422,
       'validation_error',
-      `${path} is not a PDF or picture path (thumbnail.png and the like, versions/<id>.pdf)`,
+      `${path} is not the picture's path (thumbnail.png and the like)`,
       { path },
     );
   }

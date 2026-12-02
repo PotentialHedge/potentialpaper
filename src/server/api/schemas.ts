@@ -203,11 +203,13 @@ export const LinksBody = z.object({
 });
 
 export const VersionPdf = z.object({
-  sha256: z.string(),
-  bytes: z.number().int(),
+  /** The link to the PDF. */
   url: z.string(),
   source: z.string().optional(),
   license: z.string().optional(),
+  /** Only while the PDF is still a Git LFS file of the page, before it is moved to a link (layout 8). */
+  sha256: z.string().optional(),
+  bytes: z.number().int().optional(),
 });
 
 const VersionSubmissionSchema = z.object({
@@ -260,8 +262,8 @@ export const VersionsResponse = z.object({
 
 /**
  * The paper's versions as a whole list, oldest first or in any order (they are sorted by date). Keep a
- * version's `id` to change it; leave it out for a new one. A PDF is named by the `url` that
- * `POST /api/v1/files` answered with.
+ * version's `id` to change it; leave it out for a new one. A PDF is its link: where it is, or the `url` that
+ * `POST /api/v1/files` answered with for one uploaded.
  */
 export const VersionsBody = z.object({
   paper: PaperIdentifier,

@@ -3,10 +3,9 @@ import { getDb, type Database } from '@/db';
 import { botGrants, pageCurrent, paperIdentifiers, papers } from '@/db/schema';
 import { MAX_LINKS, type TitleLink } from '@/lib/paper-links';
 import type { PaperId, PaperScheme } from '@/lib/paper-ids';
-import type { PaperVersion, VersionPdf } from '@/lib/versions';
+import { pdfUrlProblem, type PaperVersion, type VersionPdf } from '@/lib/versions';
 import { ApiError } from './api/errors';
 import type { Principal } from './auth';
-import { versionPdfAt } from './files';
 import { IMPORT_RATE_LIMIT } from './import-reviews';
 import { rolesOf, type Actor } from './pages/check';
 import { commitPage, type CommitResult } from './pages/commit';
@@ -124,8 +123,9 @@ export async function importVersions(
 }
 
 /**
- * A stored PDF (`POST /api/v1/files`) as the PDF of the version at `at.url`, its own address or a forum one of its
- * submissions names, or of a new version there. Nothing is committed if that version already has those bytes.
+ * A link to a PDF (where it is, such as OpenReview's, or the address `POST /api/v1/files` answered) as the PDF of the
+ * version at `at.url`, its own address or a forum one of its submissions names, or of a new version there. Nothing is
+ * committed if that version already links to it.
  */
 export async function importPdf(
   actor: Actor,
@@ -137,10 +137,12 @@ export async function importPdf(
   database: Database = getDb(),
 ): Promise<{ result: CommitResult; identifiers: PaperId[] }> {
   const { paper, identifiers } = await paperOf(input.paper, database);
-  const stored = await versionPdfAt(input.pdf.url, database);
+  const url = input.pdf.url.trim();
+  const problem = pdfUrlProblem(url);
+  if (problem) throw new ApiError(422, 'validation_error', `pdf.url ${problem}`);
   const pdf: VersionPdf = {
-    ...stored,
-    ...(input.pdf.source ? { source: input.pdf.source } : {}),
+    url,
+    ...(input.pdf.source && input.pdf.source !== url ? { source: input.pdf.source } : {}),
     ...(input.pdf.license ? { license: input.pdf.license } : {}),
   };
   const { head, versions } = await versionsAt(paper.id, undefined, database);

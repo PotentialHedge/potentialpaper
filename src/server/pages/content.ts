@@ -20,9 +20,9 @@ import {
 import { slugOf } from './sections';
 
 /**
- * The page's directories of small JSON files, `versions/` and `links/`, and its PDFs and picture, read from
- * a tree and written back. A PDF or the picture is a Git LFS pointer, which says its hash and size; where
- * its bytes are comes from `lfs_objects` (`server/lfs.ts`).
+ * The page's directories of small JSON files, `versions/` and `links/`, and its picture, read from a tree and
+ * written back. The picture is a Git LFS pointer, which says its hash and size; where its bytes are comes from
+ * `lfs_objects` (`server/lfs.ts`). A version's PDF is a link in its file, or, before layout 8, a pointer beside it.
  */
 
 const byBytes = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
@@ -31,8 +31,9 @@ const byBytes = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.
 export type UrlOf = (sha256: string) => string | undefined;
 
 /**
- * The versions in a tree given as path to text, oldest first, each with its PDF if `versions/<id>.pdf` is a
- * pointer to bytes `urlOf` knows. A file that isn't a version is left out, as the commit refuses them.
+ * The versions in a tree given as path to text, oldest first, each with its PDF: the link in its file, or, on a
+ * page not yet moved to layout 8, `versions/<id>.pdf` if that is a pointer to bytes `urlOf` knows. A file that isn't
+ * a version is left out, as the commit refuses them.
  */
 export function versionsIn(texts: ReadonlyMap<string, string>, urlOf: UrlOf): PaperVersion[] {
   const versions: PaperVersion[] = [];
@@ -42,9 +43,9 @@ export function versionsIn(texts: ReadonlyMap<string, string>, urlOf: UrlOf): Pa
     const parsed = parseVersionFile(id, text);
     if (!('version' in parsed)) continue;
     const version = parsed.version;
-    const pointer = parseLfsPointer(texts.get(versionPdfPath(id)) ?? '');
+    const pointer = !version.pdf && parseLfsPointer(texts.get(versionPdfPath(id)) ?? '');
     const url = pointer && urlOf(pointer.sha256);
-    if (pointer && url) version.pdf = { sha256: pointer.sha256, bytes: pointer.bytes, url, ...parsed.pdfInfo };
+    if (pointer && url) version.pdf = { ...parsed.pdfInfo, sha256: pointer.sha256, bytes: pointer.bytes, url };
     versions.push(version);
   }
   return sortVersions(versions.sort((a, b) => byBytes(a.id, b.id)));
@@ -84,15 +85,16 @@ export async function readVersions(
 }
 
 /**
- * The changes that make `before` into `after`, a version to a file, and its PDF to a pointer beside it.
- * Only a PDF's hash and size go in the pointer, so its bytes have to be recorded in `lfs_objects` already.
+ * The changes that make `before` into `after`, a version to a file with its PDF's link. A PDF still kept as a
+ * pointer beside its version (`sha256`, before layout 8) stays one, and goes when the version's PDF changes.
  */
 export function versionChanges(before: readonly PaperVersion[], after: readonly PaperVersion[]): FileChange[] {
   const filesOf = (versions: readonly PaperVersion[]) => {
     const files = new Map<string, string>();
     for (const v of versions) {
       files.set(versionPath(v.id), encodeVersionFile(v));
-      if (v.pdf) files.set(versionPdfPath(v.id), encodeLfsPointer(v.pdf));
+      if (v.pdf?.sha256 && v.pdf.bytes !== undefined)
+        files.set(versionPdfPath(v.id), encodeLfsPointer({ sha256: v.pdf.sha256, bytes: v.pdf.bytes }));
     }
     return files;
   };

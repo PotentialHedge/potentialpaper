@@ -1,6 +1,6 @@
 import { eq, inArray } from 'drizzle-orm';
 import { getDb, type Database } from '@/db';
-import { pageCurrent, pdfDocuments } from '@/db/schema';
+import { pageCurrent, pdfDocuments, pdfLinks } from '@/db/schema';
 import {
   encodeVersionFile,
   newVersionId,
@@ -12,7 +12,6 @@ import {
 } from '@/lib/versions';
 import { diffShort, diffTexts, type DiffPart, type TextDiff } from '@/lib/text-diff';
 import { ApiError } from './api/errors';
-import { versionPdfAt } from './files';
 import { commitPage, type Actor, type CommitOptions, type CommitResult } from './pages/commit';
 import { readVersions, versionChanges } from './pages/content';
 import { findCommit, readCommit, readFiles, readHead, type Reader } from './pages/repo';
@@ -37,7 +36,7 @@ export async function versionsAt(
   return { head, versions: await readVersions(database, paperId, await readFiles(database, paperId, commit.tree)) };
 }
 
-/** A version as an editor or an agent sends it: its PDF named by the address it was uploaded to. */
+/** A version as an editor or an agent sends it: its PDF by its link (where it is, or the address an upload answered). */
 export type VersionInput = Omit<PaperVersion, 'id' | 'pdf'> & {
   id?: string;
   pdf?: { url: string; license?: string | null } | null;
@@ -68,12 +67,8 @@ function cleanSubmission(input: VersionSubmission): VersionSubmission {
   return out;
 }
 
-/** Each input as a version: ids for new ones, PDFs resolved to what we store, text trimmed. */
-async function resolve(
-  inputs: readonly VersionInput[],
-  before: readonly PaperVersion[],
-  database: Database,
-): Promise<PaperVersion[]> {
+/** Each input as a version: ids for new ones, PDFs as links, text trimmed. */
+function resolve(inputs: readonly VersionInput[], before: readonly PaperVersion[]): PaperVersion[] {
   const known = new Map(before.map((v) => [v.id, v]));
   const ids = new Set<string>();
   const out: PaperVersion[] = [];
@@ -84,10 +79,12 @@ async function resolve(
       while (ids.has(id));
     ids.add(id);
     let pdf: VersionPdf | undefined;
-    if (input.pdf?.url) {
+    const link = clean(input.pdf?.url);
+    if (link) {
+      // A PDF kept as before (still a Git LFS file, before layout 8) stays as it is.
       const kept = known.get(id)?.pdf;
-      pdf = kept && kept.url === input.pdf.url ? kept : await versionPdfAt(input.pdf.url, database);
-      const license = clean(input.pdf.license);
+      pdf = kept && kept.url === link ? kept : { url: link };
+      const license = clean(input.pdf?.license);
       if (license) pdf = { ...pdf, license };
     }
     const evidence = [...new Set((input.evidence ?? []).map((url) => url.trim()).filter(Boolean))];
@@ -131,7 +128,7 @@ export async function setVersions(
 ): Promise<CommitResult> {
   const database = options.database ?? getDb();
   const { versions: before } = await versionsAt(paperId, edit.baseOid, database);
-  const versions = await resolve(edit.versions, before, database);
+  const versions = resolve(edit.versions, before);
   // Against the commit the list was loaded at: the files of versions someone else changed since are left
   // alone, and one both changed is merged by line, a field to a line, or is a conflict.
   return commitPage(
@@ -213,14 +210,21 @@ export async function compareVersions(
 async function compareText(a: PaperVersion, b: PaperVersion, database: Database): Promise<Comparison['text']> {
   const missing = (['a', 'b'] as const).filter((side) => !(side === 'a' ? a : b).pdf);
   if (missing.length > 0) return { status: 'no_pdf', missing };
-  if (a.pdf!.sha256 === b.pdf!.sha256) return { status: 'same' };
+  if (a.pdf!.url === b.pdf!.url) return { status: 'same' };
+  // Each link's document: what the ingest found at it (`pdf_links`).
   const rows = await database
-    .select({ sha256: pdfDocuments.sha256, fullText: pdfDocuments.fullText, pages: pdfDocuments.pages })
-    .from(pdfDocuments)
-    .where(inArray(pdfDocuments.sha256, [a.pdf!.sha256, b.pdf!.sha256]));
-  const of = (sha: string) => rows.find((row) => row.sha256 === sha);
-  const left = of(a.pdf!.sha256);
-  const right = of(b.pdf!.sha256);
+    .select({
+      url: pdfLinks.url,
+      sha256: pdfDocuments.sha256,
+      fullText: pdfDocuments.fullText,
+      pages: pdfDocuments.pages,
+    })
+    .from(pdfLinks)
+    .innerJoin(pdfDocuments, eq(pdfDocuments.sha256, pdfLinks.sha256))
+    .where(inArray(pdfLinks.url, [a.pdf!.url, b.pdf!.url]));
+  const left = rows.find((row) => row.url === a.pdf!.url);
+  const right = rows.find((row) => row.url === b.pdf!.url);
+  if (left && right && left.sha256 === right.sha256) return { status: 'same' };
   if (left?.fullText == null || right?.fullText == null) return { status: 'pending' };
   const diff = diffTexts(left.fullText, right.fullText);
   if (!diff) return { status: 'too_different' };

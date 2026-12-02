@@ -1,10 +1,7 @@
-import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { AwsClient } from 'aws4fetch';
 import { r2Put } from '../r2-put';
 import { sql, type SQL } from 'drizzle-orm';
@@ -12,12 +9,17 @@ import { getDb, type Database } from '@/db';
 import type { PdfStageState } from '@/db/schema';
 import { claimByEmail } from '../claims';
 import { extractEmails } from './emails';
+import { downloadLink, hashFile, looksLikePdf } from './fetch';
 import { firstPageText, pageCount, renderFirstPage, wholeText } from './poppler';
 
 /**
- * The PDF ingest pipeline: everything we derive from a hosted PDF, for every PDF a page points at
- * (`page_current.pdf`, and each version's in `page_current.versions`), one row per distinct PDF in
- * `pdf_documents`.
+ * The PDF ingest pipeline: everything we derive from a PDF, for every PDF a page links to (`page_current.pdf`, and
+ * each version's in `page_current.versions`). A version's PDF is a link (`lib/versions.ts`), so a run first fetches
+ * each link it has not fetched (`pdf_links`), to a temporary file, politely (`fetch.ts`): it records the bytes' hash
+ * and size, runs the stages on them and deletes the file. What the stages derive is kept per distinct PDF, by its
+ * hash, in `pdf_documents`; the bytes are not kept. A link is fetched once, and again only when a stage of its
+ * document needs the bytes again (a stage's version was raised). A link that keeps failing is retried as a stage is,
+ * then left marked broken (`pdf_links.error`, `attempts`) until the link changes.
  *
  * Each **stage** has a version. A stage's result is recorded with the version that produced it, so a run
  * does only what is missing or out of date: bump a stage's `version` and the next run redoes that stage for
@@ -44,20 +46,26 @@ const COVER_SIZE = 360;
 /** Far more than any paper's text; a scanned book's is cut here. */
 const MAX_FULL_TEXT = 4 * 1024 * 1024;
 
-/** The PDFs pages point at: their own, and their versions'. Rows of `(sha256, url)`, as SQL. */
-const VERSION_PDFS = sql`(
-  select v -> 'pdf' ->> 'sha256' as sha256
+/**
+ * The PDFs pages link to, their versions' (the page's own is its newest version's), as rows of `(url, sha256,
+ * bytes)`: the hash and size only where a version still keeps its PDF as a Git LFS file (before layout 8).
+ */
+const PAGE_PDFS = sql`(
+  select v -> 'pdf' ->> 'url' as url, v -> 'pdf' ->> 'sha256' as sha256, (v -> 'pdf' ->> 'bytes')::bigint as bytes
     from page_current c, jsonb_array_elements(c.versions) v
    where jsonb_typeof(c.versions) = 'array' and v ? 'pdf'
+  union all
+  select c.pdf ->> 'url', c.pdf ->> 'sha256', (c.pdf ->> 'bytes')::bigint from page_current c where c.pdf is not null
 )`;
 
-const POINTED_AT = sql`(
-  select c.pdf ->> 'sha256' as sha256, c.pdf ->> 'url' as url from page_current c where c.pdf is not null
-  union all
-  select v -> 'pdf' ->> 'sha256', v -> 'pdf' ->> 'url'
-    from page_current c, jsonb_array_elements(c.versions) v
-   where jsonb_typeof(c.versions) = 'array' and v ? 'pdf'
+/** The documents pages link to now: the hashes their links were found to hold. */
+const LINKED = sql`(
+  select l.sha256 from pdf_links l
+   where l.sha256 is not null and l.url in (select p.url from ${PAGE_PDFS} p)
 )`;
+
+/** Those a version links to, which every PDF a page shows is. */
+const VERSION_PDFS = LINKED;
 
 /** The row a stage sees: what earlier stages produced. */
 export interface PdfDocument {
@@ -87,8 +95,8 @@ export interface Stage {
   name: string;
   version: number;
   /**
-   * Only for PDFs a version points at (`page_current.versions`), not every page's own: the whole text is
-   * needed only to compare versions, and every page PDF would be tens of thousands of downloads.
+   * Only for PDFs a version links to (`page_current.versions`): the whole text is needed only to compare versions.
+   * Every PDF is a version's now, so this is all of them.
    */
   versionsOnly?: boolean;
   /** Stages whose results this one reads: it waits until they are done at their current version. */
@@ -180,23 +188,21 @@ async function storeCover(sha256: string, jpeg: Buffer): Promise<string> {
   return `${PDF_BASE}/cover/${sha256}.jpg`;
 }
 
-const sha256Of = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+/** Where an upload is kept in development, without R2 (`server/files.ts`): `/files/<name>` on this site. */
+function servedPath(url: string): string | null {
+  if (!url.startsWith('/files/')) return null;
+  return join(process.env.EVIDENCE_FILES_DIR ?? join(process.cwd(), 'public', 'files'), url.slice('/files/'.length));
+}
 
-/** Downloads `url` to `path`, a few tries for a flaky network, and checks the bytes are the PDF's. */
-async function download(url: string, sha256: string, path: string): Promise<void> {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
-      if (!res.ok || !res.body) throw new Error(`GET ${url}: HTTP ${res.status}`);
-      await pipeline(Readable.fromWeb(res.body as import('node:stream/web').ReadableStream), createWriteStream(path));
-      break;
-    } catch (err) {
-      if (attempt === 3) throw err;
-      await new Promise((resolve) => setTimeout(resolve, 2 ** attempt * 1000));
-    }
+/** Fetches a link to `path`: from this disk for a development upload, else from where it is (`fetch.ts`). */
+async function fetchTo(url: string, path: string, options: IngestOptions): Promise<void> {
+  const served = servedPath(url);
+  if (served) {
+    if (!existsSync(served)) throw new Error(`${url}: not on this disk`);
+    await copyFile(served, path);
+    return;
   }
-  const got = sha256Of(await readFile(path));
-  if (got !== sha256) throw new Error(`GET ${url}: the bytes hash to ${got}, not ${sha256}`);
+  await (options.download ?? downloadLink)(url, path);
 }
 
 export interface IngestOptions {
@@ -204,31 +210,67 @@ export interface IngestOptions {
   stages?: string[];
   /** Only this PDF, and run its stages even when they are current or have failed too often. */
   sha256?: string;
+  /** Only this link: fetch it again, even if it was fetched or has failed too often, and run its PDF's stages. */
+  url?: string;
   /** Run the stages even when they are current. */
   force?: boolean;
   workers?: number;
   /** A folder of PDFs named `<sha256>.pdf` to read before downloading (the scrape, on this disk). */
   pdfDir?: string;
+  /** How a link is downloaded to a file; `fetch.ts`'s `downloadLink` by default. For tests. */
+  download?: (url: string, path: string) => Promise<void>;
   database?: Database;
   log?: (line: string) => void;
 }
 
 export interface IngestReport {
+  /** Links fetched for the first time (or again, with `url`), and those that failed. */
+  links: { fetched: number; failed: number };
   documents: number;
   /** Per stage: how many succeeded and how many failed. */
   stages: Record<string, { done: number; failed: number }>;
 }
 
-/** Adds a row for every PDF a page points at that has none yet. */
+/**
+ * Adds a row to `pdf_links` for every link a page has that has none yet, with its hash where the page has it (a
+ * Git LFS file, before layout 8), and a document for every hash a link is known to hold.
+ */
 async function discover(database: Database): Promise<number> {
   const { rowCount } = await database.execute(sql`
+    insert into pdf_links (url, sha256, bytes, fetched_at)
+    select distinct on (p.url) p.url, p.sha256, p.bytes, case when p.sha256 is not null then now() end
+      from (
+        select url, case when sha256 ~ '^[0-9a-f]{64}$' then sha256 end as sha256,
+               case when bytes between 1 and 2147483647 then bytes end as bytes
+          from ${PAGE_PDFS} x
+      ) p
+     where p.url is not null
+     order by p.url, p.sha256 nulls last
+    on conflict (url) do nothing
+  `);
+  await database.execute(sql`
     insert into pdf_documents (sha256, url)
-    select distinct on (p.sha256) p.sha256, p.url
-    from ${POINTED_AT} p
-    where p.sha256 ~ '^[0-9a-f]{64}$' and p.url is not null
+    select distinct on (l.sha256) l.sha256, l.url
+      from pdf_links l
+     where l.sha256 is not null and l.url in (select p.url from ${PAGE_PDFS} p)
+     order by l.sha256, l.created_at
     on conflict (sha256) do nothing
   `);
   return rowCount ?? 0;
+}
+
+/** The links a page has whose bytes are not known yet, and not failing too often to try again yet. */
+async function dueLinks(database: Database, options: IngestOptions): Promise<string[]> {
+  if (options.url !== undefined) return [options.url];
+  if (options.sha256 !== undefined) return [];
+  const { rows } = await database.execute<{ url: string }>(sql`
+    select l.url from pdf_links l
+     where l.sha256 is null
+       and l.url in (select p.url from ${PAGE_PDFS} p)
+       ${options.force ? sql`` : sql`and l.attempts < ${MAX_ATTEMPTS} and coalesce(l.retry_at, '-infinity') <= now()`}
+     order by l.created_at, l.url
+  `);
+  return rows.map((row) => row.url);
 }
 
 /** Whether `stage` should run for a row: missing or out of date, and not failing too often to retry yet. */
@@ -252,7 +294,7 @@ function current(stage: Stage): SQL {
   return sql`coalesce((d.stages -> ${stage.name} ->> 'version')::int, 0) >= ${stage.version}`;
 }
 
-/** The PDFs that a page points at now and that have a stage due, oldest first. */
+/** The PDFs that a page links to now and that have a stage due, oldest first; or the one `sha256` names. */
 async function due(database: Database, stages: Stage[], options: IngestOptions): Promise<PdfDocument[]> {
   const named = options.sha256 !== undefined;
   const forced = named || options.force === true;
@@ -269,29 +311,45 @@ async function due(database: Database, stages: Stage[], options: IngestOptions):
     stages.map((s) => sql`(${runnable(s)})`),
     sql` or `,
   );
-  const { rows } = await database.execute<{
-    sha256: string;
-    url: string;
-    first_page_raw: string | null;
-    first_page_layout: string | null;
-    emails: string[];
-    versioned: boolean;
-  }>(sql`
+  const { rows } = await database.execute<DocumentRow>(sql`
     select d.sha256, d.url, d.first_page_raw, d.first_page_layout, d.emails,
            d.sha256 in (select v.sha256 from ${VERSION_PDFS} v) as versioned
     from pdf_documents d
     where (${anyDue})
-      and ${named ? sql`d.sha256 = ${options.sha256}` : sql`d.sha256 in (select p.sha256 from ${POINTED_AT} p)`}
+      and ${named ? sql`d.sha256 = ${options.sha256}` : sql`d.sha256 in (select p.sha256 from ${LINKED} p)`}
     order by d.created_at, d.sha256
   `);
-  return rows.map((r) => ({
+  return rows.map(documentOf);
+}
+
+type DocumentRow = {
+  sha256: string;
+  url: string;
+  first_page_raw: string | null;
+  first_page_layout: string | null;
+  emails: string[];
+  versioned: boolean;
+};
+
+function documentOf(r: DocumentRow): PdfDocument {
+  return {
     sha256: r.sha256,
     url: r.url,
     firstPageRaw: r.first_page_raw,
     firstPageLayout: r.first_page_layout,
     emails: r.emails,
     versioned: r.versioned,
-  }));
+  };
+}
+
+/** One document, whatever is due. */
+async function documentBySha(database: Database, sha256: string): Promise<PdfDocument | null> {
+  const { rows } = await database.execute<DocumentRow>(sql`
+    select d.sha256, d.url, d.first_page_raw, d.first_page_layout, d.emails,
+           d.sha256 in (select v.sha256 from ${VERSION_PDFS} v) as versioned
+      from pdf_documents d where d.sha256 = ${sha256}
+  `);
+  return rows[0] ? documentOf(rows[0]) : null;
 }
 
 async function readState(database: Database, sha256: string): Promise<Record<string, PdfStageState>> {
@@ -321,30 +379,31 @@ async function record(database: Database, sha256: string, name: string, state: P
 
 const COLUMN = /^[a-z_]+$/;
 
-/** Runs the due stages of one PDF, in order, and reports which succeeded and which failed. */
+/**
+ * Runs the due stages of one PDF, in order, and reports which succeeded and which failed. `fetched` is its bytes on
+ * this disk when its link was just fetched; otherwise they are fetched again only if a stage runs.
+ */
 async function ingestOne(
   doc: PdfDocument,
   stages: Stage[],
   options: IngestOptions,
   database: Database,
+  fetched?: string,
 ): Promise<Record<string, 'done' | 'failed' | 'skipped'>> {
   const forced = options.force === true || options.sha256 !== undefined;
   const states = await readState(database, doc.sha256);
   const outcome: Record<string, 'done' | 'failed' | 'skipped'> = {};
   let dir: string | null = null;
-  let path: string | null = null;
+  let path: string | null = fetched ?? null;
   const pdf = async () => {
     if (path) return path;
     const local = options.pdfDir && join(options.pdfDir, `${doc.sha256}.pdf`);
-    if (local && existsSync(local) && sha256Of(await readFile(local)) === doc.sha256) return (path = local);
-    // Stored on this disk in development, without R2 (`server/files.ts`).
-    const served =
-      doc.url.startsWith('/') &&
-      join(process.env.EVIDENCE_FILES_DIR ?? join(process.cwd(), 'public', 'files'), doc.url.replace(/^\/files\//, ''));
-    if (served && existsSync(served) && sha256Of(await readFile(served)) === doc.sha256) return (path = served);
+    if (local && existsSync(local) && (await hashFile(local)).sha256 === doc.sha256) return (path = local);
     dir ??= await mkdtemp(join(tmpdir(), 'pdf-'));
     const target = join(dir, 'in.pdf');
-    await download(doc.url, doc.sha256, target);
+    await fetchTo(doc.url, target, options);
+    const got = (await hashFile(target)).sha256;
+    if (got !== doc.sha256) throw new Error(`${doc.url} now holds ${got}, not ${doc.sha256}`);
     return (path = target);
   };
   try {
@@ -407,7 +466,60 @@ async function ingestOne(
   return outcome;
 }
 
-/** One pass: finds every PDF with a stage due and runs its due stages, `workers` PDFs at a time. */
+/**
+ * Fetches a link not fetched yet to a temporary file, records the hash and size of what is there, and runs its
+ * document's due stages on it before deleting the file. A failure is recorded on the link and retried later.
+ */
+async function fetchLink(
+  url: string,
+  stages: Stage[],
+  options: IngestOptions,
+  database: Database,
+): Promise<{ ok: boolean; outcome: Record<string, 'done' | 'failed' | 'skipped'> }> {
+  const dir = await mkdtemp(join(tmpdir(), 'pdf-'));
+  try {
+    const path = join(dir, 'in.pdf');
+    let found: { sha256: string; bytes: number };
+    try {
+      await fetchTo(url, path, options);
+      if (!(await looksLikePdf(path))) throw new Error(`${url} is not a PDF`);
+      found = await hashFile(path);
+    } catch (err) {
+      const error = String(err instanceof Error ? err.message : err).slice(0, 1000);
+      await database.execute(sql`
+        update pdf_links
+           set error = ${error}, attempts = attempts + 1,
+               retry_at = now() + make_interval(secs => ${retryDelayMs(1) / 1000} * power(4, attempts)),
+               updated_at = now()
+         where url = ${url}
+      `);
+      options.log?.(`${url}: ${error}`);
+      return { ok: false, outcome: {} };
+    }
+    await database.execute(sql`
+      insert into pdf_links (url, sha256, bytes, fetched_at) values (${url}, ${found.sha256}, ${found.bytes}, now())
+      on conflict (url) do update
+        set sha256 = excluded.sha256, bytes = excluded.bytes, fetched_at = now(), error = null, attempts = 0,
+            retry_at = null, updated_at = now()
+    `);
+    await database.execute(sql`
+      insert into pdf_documents (sha256, url) values (${found.sha256}, ${url}) on conflict (sha256) do nothing
+    `);
+    const doc = await documentBySha(database, found.sha256);
+    if (!doc) return { ok: true, outcome: {} };
+    const outcome = await ingestOne(doc, stages, { ...options, url: undefined }, database, path);
+    // A document read before, for another link: its addresses may name authors of this link's paper.
+    if (outcome.emails !== 'done' && doc.emails.length > 0) await claimByEmail({ sha256: doc.sha256 }, database);
+    return { ok: true, outcome };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * One pass: fetches every link not fetched yet and runs its document's stages, then finds every document with a
+ * stage due and runs those, `workers` at a time.
+ */
 export async function ingest(options: IngestOptions = {}): Promise<IngestReport> {
   const database = options.database ?? getDb();
   const stages = options.stages ? STAGES.filter((s) => options.stages!.includes(s.name)) : STAGES;
@@ -417,26 +529,43 @@ export async function ingest(options: IngestOptions = {}): Promise<IngestReport>
     throw new Error('--sha: a SHA-256, in hex');
 
   await discover(database);
-  const queue = await due(database, stages, options);
   const report: IngestReport = {
-    documents: queue.length,
+    links: { fetched: 0, failed: 0 },
+    documents: 0,
     stages: Object.fromEntries(stages.map((s) => [s.name, { done: 0, failed: 0 }])),
   };
-  if (queue.length > 0) options.log?.(`${queue.length} PDFs with stages to run`);
-  let next = 0;
-  let finished = 0;
-  await Promise.all(
-    Array.from({ length: Math.max(1, options.workers ?? 4) }, async () => {
-      while (next < queue.length) {
-        const doc = queue[next++];
-        const outcome = await ingestOne(doc, stages, options, database);
-        for (const [name, result] of Object.entries(outcome)) {
-          if (result !== 'skipped') report.stages[name][result] += 1;
+  const count = (outcome: Record<string, 'done' | 'failed' | 'skipped'>) => {
+    for (const [name, result] of Object.entries(outcome)) {
+      if (result !== 'skipped') report.stages[name][result] += 1;
+    }
+  };
+  const inParallel = async <T>(items: T[], work: (item: T) => Promise<void>) => {
+    let next = 0;
+    let finished = 0;
+    await Promise.all(
+      Array.from({ length: Math.max(1, options.workers ?? 4) }, async () => {
+        while (next < items.length) {
+          await work(items[next++]);
+          finished += 1;
+          if (finished % 500 === 0) options.log?.(`${finished}/${items.length}`);
         }
-        finished += 1;
-        if (finished % 500 === 0) options.log?.(`${finished}/${queue.length}`);
-      }
-    }),
-  );
+      }),
+    );
+  };
+
+  const links = await dueLinks(database, options);
+  if (links.length > 0) options.log?.(`${links.length} links to fetch`);
+  await inParallel(links, async (url) => {
+    const { ok, outcome } = await fetchLink(url, stages, options, database);
+    report.links[ok ? 'fetched' : 'failed'] += 1;
+    if (Object.values(outcome).some((result) => result !== 'skipped')) report.documents += 1;
+    count(outcome);
+  });
+  if (options.url !== undefined) return report;
+
+  const queue = await due(database, stages, options);
+  report.documents += queue.length;
+  if (queue.length > 0) options.log?.(`${queue.length} PDFs with stages to run`);
+  await inParallel(queue, async (doc) => count(await ingestOne(doc, stages, options, database)));
   return report;
 }

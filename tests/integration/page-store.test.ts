@@ -23,6 +23,7 @@ import {
   paperIdentifiers,
   papers,
   pdfDocuments,
+  pdfLinks,
 } from '@/db/schema';
 import { ApiError } from '@/server/api/errors';
 import { answerGitRequest, clonePath } from '@/server/pages/clone';
@@ -1199,22 +1200,15 @@ describe('git clone', () => {
 });
 
 describe('the PDF', () => {
-  const POINTER = {
-    sha256: 'a'.repeat(64),
-    bytes: 2_000_000,
-    url: `https://pdfs.example.org/pdf/${'a'.repeat(64)}.pdf`,
-    source: 'https://openreview.net/forum?id=submission1',
-    license: 'CC BY 4.0',
-  };
-  // Every PDF of a paper is a version's.
-  const change = (pdf: typeof POINTER): FileChange[] => [
+  const SHA = 'a'.repeat(64);
+  const LINK = { url: 'https://openreview.net/pdf?id=submission1', license: 'CC BY 4.0' };
+  // Every PDF of a paper is a version's, and a version links to it.
+  const change = (pdf: Record<string, unknown>): FileChange[] => [
     {
       path: 'versions/v_submitted.json',
-      content: encodeVersionFile({ id: 'v_submitted', label: 'ICLR 2027', kind: 'submitted', pdf }),
+      content: `${JSON.stringify({ kind: 'submitted', label: 'ICLR 2027', pdf }, null, 2)}\n`,
     },
-    { path: 'versions/v_submitted.pdf', content: encodeLfsPointer(pdf) },
   ];
-  beforeEach(() => recordLfsObject(getDb(), { ...POINTER, type: 'application/pdf' }));
 
   async function paper(): Promise<string> {
     return savePaper({
@@ -1228,12 +1222,13 @@ describe('the PDF', () => {
     });
   }
 
-  it('is projected for the page, with its first files, and survives a rebuild', async () => {
+  it('is projected for the page from its version’s link, with its first files, and survives a rebuild', async () => {
     const id = await paper();
-    await commitPage(id, null, SYSTEM_ACTOR, change(POINTER), 'Add the PDF');
+    await commitPage(id, null, SYSTEM_ACTOR, change(LINK), 'Add the PDF');
     await rebuildAllPages();
     const [current] = await getDb().select().from(pageCurrent).where(eq(pageCurrent.pageId, id));
-    expect(current.pdf).toEqual(POINTER);
+    expect(current.pdf).toEqual(LINK);
+    expect(current.versions?.[0].pdf).toEqual(LINK);
     const [revision] = await getDb().select().from(pageRevisions).where(eq(pageRevisions.pageId, id));
     expect(revision.paths.toSorted()).toEqual(
       [
@@ -1241,29 +1236,35 @@ describe('the PDF', () => {
         '.potentialpaper/metadata.json',
         'paper.json',
         'versions/v_submitted.json',
-        'versions/v_submitted.pdf',
         ...STARTER_PATHS,
       ].toSorted(),
     );
   });
 
-  it('gives search results its cover once one is rendered', async () => {
+  it('gives search results its cover once one is rendered from the bytes at its link', async () => {
     const id = await paper();
-    await commitPage(id, null, SYSTEM_ACTOR, change(POINTER), 'Add the PDF');
+    await commitPage(id, null, SYSTEM_ACTOR, change(LINK), 'Add the PDF');
     const hit = async () => (await searchPapers({ q: 'paper' })).hits[0];
-    expect(await hit()).toMatchObject({ pdf: POINTER.url, cover: null });
-    const cover = `https://pdfs.example.org/cover/${POINTER.sha256}.jpg`;
-    await getDb().insert(pdfDocuments).values({ sha256: POINTER.sha256, url: POINTER.url, coverUrl: cover });
-    expect(await hit()).toMatchObject({ pdf: POINTER.url, cover });
+    expect(await hit()).toMatchObject({ pdf: LINK.url, cover: null });
+    const cover = `https://pdfs.example.org/cover/${SHA}.jpg`;
+    await getDb().insert(pdfDocuments).values({ sha256: SHA, url: LINK.url, coverUrl: cover });
+    expect(await hit()).toMatchObject({ pdf: LINK.url, cover: null });
+    await getDb().insert(pdfLinks).values({ url: LINK.url, sha256: SHA });
+    expect(await hit()).toMatchObject({ pdf: LINK.url, cover });
   });
 
-  it('refuses a source a page could not safely link to, bytes not stored here, and a PDF of no version', async () => {
+  it('refuses a link a page could not safely give, and a PDF kept as a file of the page', async () => {
     const id = await paper();
+    await recordLfsObject(getDb(), { sha256: SHA, bytes: 100, url: LINK.url, type: 'application/pdf' });
     for (const bad of [
-      change({ ...POINTER, source: 'javascript:alert(1)' }),
-      change({ ...POINTER, sha256: 'c'.repeat(64) }),
-      change({ ...POINTER, bytes: 3 }),
-      change(POINTER).slice(1),
+      change({ url: 'javascript:alert(1)' }),
+      change({ url: 'http://openreview.net/pdf?id=submission1' }),
+      change({ ...LINK, source: 'javascript:alert(1)' }),
+      change({ ...LINK, sha256: SHA }),
+      [
+        ...change({ license: 'CC BY 4.0' }),
+        { path: 'versions/v_submitted.pdf', content: encodeLfsPointer({ sha256: SHA, bytes: 100 }) },
+      ],
     ]) {
       await expect(commitPage(id, null, SYSTEM_ACTOR, bad, 'Bad')).rejects.toMatchObject({ status: 422 });
     }
@@ -1273,7 +1274,7 @@ describe('the PDF', () => {
     const id = await paper();
     const [unverified] = await getDb().insert(accounts).values({ handle: 'not-yet' }).returning();
     await expect(
-      commitPage(id, null, { kind: 'account', accountId: unverified.id, isAdmin: false }, change(POINTER), 'Mine', {
+      commitPage(id, null, { kind: 'account', accountId: unverified.id, isAdmin: false }, change(LINK), 'Mine', {
         rateLimit: NO_LIMIT,
       }),
     ).rejects.toMatchObject({ status: 403 });
@@ -1282,7 +1283,7 @@ describe('the PDF', () => {
         id,
         null,
         SYSTEM_ACTOR,
-        [{ path: '.potentialpaper/paper.pdf', content: encodeLfsPointer(POINTER) }],
+        [{ path: '.potentialpaper/paper.pdf', content: encodeLfsPointer({ sha256: SHA, bytes: 100 }) }],
         'Old',
       ),
     ).rejects.toMatchObject({ status: 422 });
@@ -1307,7 +1308,6 @@ describe('the picture', () => {
     { path: THUMBNAIL_PATH, content: `${JSON.stringify({ alt })}\n` },
   ];
   beforeEach(async () => {
-    await recordLfsObject(getDb(), { ...PDF, type: 'application/pdf' });
     await recordLfsObject(getDb(), THUMBNAIL);
   });
 
@@ -1320,15 +1320,20 @@ describe('the picture', () => {
       [
         {
           path: 'versions/v_submitted.json',
-          content: encodeVersionFile({ id: 'v_submitted', label: 'ICLR 2027', kind: 'submitted' }),
+          content: encodeVersionFile({
+            id: 'v_submitted',
+            label: 'ICLR 2027',
+            kind: 'submitted',
+            pdf: { url: PDF.url },
+          }),
         },
-        { path: 'versions/v_submitted.pdf', content: encodeLfsPointer(PDF) },
       ],
       'Add the PDF',
     );
     await getDb()
       .insert(pdfDocuments)
       .values({ sha256: PDF.sha256, url: PDF.url, coverUrl: 'https://pdfs.example.org/cover/a.jpg' });
+    await getDb().insert(pdfLinks).values({ url: PDF.url, sha256: PDF.sha256 });
     const admin = { ...(await newAccount()), isAdmin: true };
     await commitPage(id, await readHead(getDb(), id), admin, change(THUMBNAIL), 'Set the thumbnail', {
       rateLimit: NO_LIMIT,

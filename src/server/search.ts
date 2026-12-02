@@ -522,7 +522,8 @@ async function hydrate(ids: string[] | SQL, database: Database): Promise<Found[]
     join papers p on p.id = shown.id
     join pages pg on pg.id = p.id
     left join page_current c on c.page_id = p.id
-    left join pdf_documents pd on pd.sha256 = c.pdf ->> 'sha256'
+    left join pdf_links lk on lk.url = c.pdf ->> 'url'
+    left join pdf_documents pd on pd.sha256 = lk.sha256
     left join paper_ratings r on r.paper_id = p.id
     cross join lateral (
       select scheme, value from paper_identifiers

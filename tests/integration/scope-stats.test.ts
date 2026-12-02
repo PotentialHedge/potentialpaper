@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { getDb } from '@/db';
-import { pageCurrent, pdfDocuments, scopeState, scopeStats, venues } from '@/db/schema';
+import { pageCurrent, pdfDocuments, pdfLinks, scopeState, scopeStats, venues } from '@/db/schema';
 import { encodeReviewFile, noteFilePath, submissionFilePath } from '@/lib/review-files';
 import type { SubmissionStatus } from '@/lib/submissions';
 import * as papersRoute from '@/app/api/v1/pages/[identifier]/papers/route';
@@ -365,13 +365,12 @@ describe('scope statistics (A)', () => {
     );
     for (const paperId of [ours, alsoOurs]) {
       const sha256 = paperId.replace(/-/g, '').padEnd(64, '0');
-      await getDb()
-        .update(pageCurrent)
-        .set({ pdf: { sha256, bytes: 1, url: `https://example.org/${sha256}.pdf` } as never })
-        .where(eq(pageCurrent.pageId, paperId));
+      const url = `https://example.org/${sha256}.pdf`;
+      await getDb().update(pageCurrent).set({ pdf: { url } }).where(eq(pageCurrent.pageId, paperId));
       await getDb()
         .insert(pdfDocuments)
-        .values({ sha256, url: `https://example.org/${sha256}.pdf`, emails: ['someone@inf.ethz.ch'] });
+        .values({ sha256, url, emails: ['someone@inf.ethz.ch'] });
+      await getDb().insert(pdfLinks).values({ url, sha256 });
     }
     await syncDueAffiliations();
     await catchUp();

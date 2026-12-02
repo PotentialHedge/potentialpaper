@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { getDb } from '@/db';
-import { accounts, authorClaims, orgMembersDue, pageCurrent, pageMembers, pdfDocuments } from '@/db/schema';
+import { accounts, authorClaims, orgMembersDue, pageCurrent, pageMembers, pdfDocuments, pdfLinks } from '@/db/schema';
 import { ensureBot, grantBot } from '@/server/bots';
 import { decideClaim } from '@/server/claims';
 import { rebuildConsumer, runConsumer } from '@/server/consumers/run';
@@ -87,14 +87,13 @@ async function printAddresses(paperId: string, emails: string[]) {
     await commitPage(paperId, null, actor, [{ path: 'community/10-notes.md', content: '# Notes\n\nHi.\n' }], 'Notes');
   }
   const sha256 = paperId.replace(/-/g, '').padEnd(64, '0');
-  await getDb()
-    .update(pageCurrent)
-    .set({ pdf: { sha256, bytes: 1, url: `https://example.org/${sha256}.pdf` } as never })
-    .where(eq(pageCurrent.pageId, paperId));
+  const url = `https://example.org/${sha256}.pdf`;
+  await getDb().update(pageCurrent).set({ pdf: { url } }).where(eq(pageCurrent.pageId, paperId));
   await getDb()
     .insert(pdfDocuments)
-    .values({ sha256, url: `https://example.org/${sha256}.pdf`, emails })
+    .values({ sha256, url, emails })
     .onConflictDoUpdate({ target: pdfDocuments.sha256, set: { emails } });
+  await getDb().insert(pdfLinks).values({ url, sha256 }).onConflictDoNothing();
 }
 
 describe('the orgs bot', () => {

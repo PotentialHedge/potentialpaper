@@ -182,21 +182,20 @@ describe('the import API', () => {
     expect(elsewhere.status).toBe(403);
   });
 
-  it("attaches a stored PDF to the version at the forum, and folds a source's versions in by address", async () => {
+  it("links a PDF to the version at the forum, and folds a source's versions in by address", async () => {
     const token = await botToken();
     await grantBot(OPENREVIEW_BOT, 'reviews/openreview/**', { grantedBy: 'system' });
     await api('POST', '/imports/papers', { token, body: PAPERS });
     await api('POST', '/imports/submissions', { token, body: { venue: VENUE, submissions: [submission()] } });
     const paper = { scheme: 'openreview', value: 'forum1' };
 
-    const form = new FormData();
-    form.set('file', new File(['%PDF-1.4\n% sparse\n%%EOF\n'], 'paper.pdf', { type: 'application/pdf' }));
-    const stored = await api('POST', '/files', { token, form });
-    expect(stored.status).toBe(201);
-    const pdf = { url: stored.body.url, license: 'CC-BY-4.0', source: 'https://openreview.net/pdf?id=forum1' };
+    // The link where OpenReview has it: nothing is uploaded.
+    const pdf = { url: 'https://openreview.net/pdf?id=forum1', license: 'CC-BY-4.0' };
     const at = { url: FORUM, label: 'ICLR 2027' };
     expect((await api('POST', '/imports/pdfs', { token, body: { paper, pdf, at } })).body.changed).toBe(true);
     expect((await api('POST', '/imports/pdfs', { token, body: { paper, pdf, at } })).body.changed).toBe(false);
+    const plain = { ...pdf, url: 'http://openreview.net/pdf?id=forum1' };
+    expect((await api('POST', '/imports/pdfs', { token, body: { paper, pdf: plain, at } })).status).toBe(422);
 
     const later = 'https://openreview.net/forum?id=forum9';
     const res = await api('POST', '/imports/versions', {
@@ -215,7 +214,7 @@ describe('the import API', () => {
     expect(versions).toHaveLength(2);
     const first = versions.find((v) => v.url === FORUM)!;
     // What the import of reviews wrote, and the PDF, are kept.
-    expect(first.pdf).toMatchObject({ sha256: stored.body.sha256, source: pdf.source, license: 'CC-BY-4.0' });
+    expect(first.pdf).toEqual(pdf);
     expect(first.submissions?.[0]).toMatchObject({ reviews: 'openreview/forum1' });
     expect(versions.find((v) => v.url === later)).toMatchObject({ label: 'NeurIPS 2027', date: '2027-05-01' });
   });

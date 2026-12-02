@@ -728,8 +728,7 @@ export interface PdfStageState {
 }
 
 /**
- * One row per distinct hosted PDF, keyed by its SHA-256 as the bytes in R2 are, so pages that point at the
- * same PDF share it. Written only by the ingest pipeline (`server/pdfs/ingest.ts`, `npm run pdfs:ingest`),
+ * One row per distinct PDF, keyed by its SHA-256, so links to the same bytes (`pdf_links`) share it. Written only by the ingest pipeline (`server/pdfs/ingest.ts`, `npm run pdfs:ingest`),
  * one stage at a time, each recording in `stages` the version of the code that produced its columns.
  *
  * **Private:** `first_page_*` and `emails` are personal data. They never go into a page repo, `page_current`
@@ -739,7 +738,7 @@ export const pdfDocuments = pgTable(
   'pdf_documents',
   {
     sha256: text('sha256').primaryKey(),
-    /** Where the bytes are fetched from (the pointer's `url`). */
+    /** Where the bytes are fetched from when a stage needs them again: the first link they were found at. */
     url: text('url').notNull(),
     bytes: integer('bytes'),
     pages: integer('pages'),
@@ -763,6 +762,33 @@ export const pdfDocuments = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (t) => [index('pdf_documents_emails_idx').using('gin', t.emails)],
+);
+
+/**
+ * One row per link to a PDF that a page's version has (`page_current.versions[].pdf.url`, and so `page_current.pdf`):
+ * what the ingest service found there (`server/pdfs/ingest.ts`). The link is fetched once, its bytes hashed, and
+ * `sha256` names the `pdf_documents` row that holds what was derived from them; the bytes are not kept. Fetched again
+ * only if a stage of that row needs them again. Pages join their PDF's derived data through here, by the link.
+ *
+ * A link that can't be fetched keeps its last `error` and how many `attempts` in a row failed, retried later with a
+ * growing wait; `MAX_ATTEMPTS` failures mark it broken until the link changes. Public, like the link itself.
+ */
+export const pdfLinks = pgTable(
+  'pdf_links',
+  {
+    url: text('url').primaryKey(),
+    /** The bytes at the link, once fetched (or known when it was uploaded here). */
+    sha256: text('sha256'),
+    bytes: integer('bytes'),
+    fetchedAt: timestamp('fetched_at', { withTimezone: true, mode: 'date' }),
+    error: text('error'),
+    attempts: integer('attempts').notNull().default(0),
+    /** Not tried again before this. */
+    retryAt: timestamp('retry_at', { withTimezone: true, mode: 'date' }),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (t) => [index('pdf_links_sha256_idx').on(t.sha256)],
 );
 
 /**

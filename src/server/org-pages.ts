@@ -212,7 +212,8 @@ async function domainsInUse(database: Database): Promise<string[]> {
     union
     select split_part(e.email, '@', 2)
       from page_current c
-      join pdf_documents d on d.sha256 = c.pdf ->> 'sha256'
+      join pdf_links lk on lk.url = c.pdf ->> 'url'
+      join pdf_documents d on d.sha256 = lk.sha256
       cross join lateral unnest(d.emails) e(email)
   `);
   return [...rows.map((row) => row.domain), ...(await addedInstitutionDomains(database))];

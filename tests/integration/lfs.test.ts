@@ -140,10 +140,10 @@ function batch(id: { scheme: 'arxiv'; value: string }, body: unknown, auth?: str
 }
 
 describe('the Git LFS batch API', () => {
-  it('uploads a PDF for a pusher, checks its bytes, and then hands it out to anyone', async () => {
+  it('uploads a picture for a pusher, checks its bytes, and then hands it out to anyone; never a PDF', async () => {
     const { id } = await newPaper();
     const { token } = await newPusher();
-    const object = { oid: sha256(PDF), size: PDF.length };
+    const object = { oid: sha256(GIF), size: GIF.length };
 
     const anonymous = await batch(id, { operation: 'upload', objects: [object] });
     expect(anonymous.status).toBe(401);
@@ -165,14 +165,18 @@ describe('the Git LFS batch API', () => {
           body: new Uint8Array(bytes),
         }),
       );
-    expect((await put(Buffer.from('%PDF-1.4 something else'))).status).toBe(422);
+    expect((await put(Buffer.from('GIF89a something else'))).status).toBe(422);
     const text = Buffer.from('just some text');
-    const notPdf = await put(text, sha256(text));
-    expect(notPdf.status).toBe(422);
-    expect(((await notPdf.json()) as { message: string }).message).toMatch(/only PDFs and pictures/);
-    expect((await put(PDF)).status).toBe(200);
+    const notPicture = await put(text, sha256(text));
+    expect(notPicture.status).toBe(422);
+    expect(((await notPicture.json()) as { message: string }).message).toMatch(/only its picture/);
+    // A version's PDF is a link, not a file of the page.
+    const pdf = await put(PDF, sha256(PDF));
+    expect(pdf.status).toBe(422);
+    expect(((await pdf.json()) as { message: string }).message).toMatch(/is a link/);
+    expect((await put(GIF)).status).toBe(200);
     const [row] = await getDb().select().from(lfsObjects).where(eq(lfsObjects.sha256, object.oid));
-    expect(row).toMatchObject({ type: 'application/pdf', bytes: PDF.length });
+    expect(row).toMatchObject({ type: 'image/gif', bytes: GIF.length });
 
     // Once there, an upload is skipped, and a download points at the bytes.
     const again = (await (await batch(id, { operation: 'upload', objects: [object] }, basic(token))).json()) as {
@@ -184,7 +188,7 @@ describe('the Git LFS batch API', () => {
     ).json()) as { objects: { actions?: { download: { href: string } }; error?: { code: number } }[] };
     expect(download.objects[0].actions!.download.href).toBe(`${base}${row.url}`);
     expect(download.objects[1].error!.code).toBe(404);
-    expect(Buffer.from(await (await fetch(download.objects[0].actions!.download.href)).arrayBuffer())).toEqual(PDF);
+    expect(Buffer.from(await (await fetch(download.objects[0].actions!.download.href)).arrayBuffer())).toEqual(GIF);
   });
 
   it('says pages have no locks, as git lfs takes without a word', async () => {
@@ -238,7 +242,7 @@ function git(args: string[], cwd: string, env: Record<string, string> = {}): Pro
 }
 
 describe.skipIf(!LFS_BIN)('git lfs, end to end', () => {
-  it('pushes a version PDF and a picture, and a fresh clone has them as files', async () => {
+  it('pushes a picture and a version linking to its PDF, and a fresh clone has the picture as a file', async () => {
     const { paperId, id } = await newPaper();
     const { actor, token } = await newPusher();
     const { name } = await gitIdentity(paperId, actor);
@@ -255,8 +259,10 @@ describe.skipIf(!LFS_BIN)('git lfs, end to end', () => {
       execFileSync('git', ['config', key, value], { cwd: clone });
     }
     mkdirSync(join(clone, 'versions'), { recursive: true });
-    writeFileSync(join(clone, 'versions/v_camready.json'), '{ "kind": "camera-ready", "label": "ICLR 2027" }\n');
-    writeFileSync(join(clone, 'versions/v_camready.pdf'), PDF);
+    writeFileSync(
+      join(clone, 'versions/v_camready.json'),
+      '{ "kind": "camera-ready", "label": "ICLR 2027", "pdf": { "url": "https://arxiv.org/pdf/1706.03762v7" } }\n',
+    );
     writeFileSync(join(clone, 'thumbnail.gif'), GIF);
     writeFileSync(join(clone, 'thumbnail.json'), '{ "caption": "A dot" }\n');
     await git(['add', '-A'], clone, { HOME: home });
@@ -275,17 +281,19 @@ describe.skipIf(!LFS_BIN)('git lfs, end to end', () => {
     expect(requests.some((r) => r.startsWith('PUT ') && r.includes('/info/lfs/objects/'))).toBe(true);
     const [current] = await getDb().select().from(pageCurrent).where(eq(pageCurrent.pageId, paperId));
     expect(current.thumbnail).toMatchObject({ sha256: sha256(GIF), caption: 'A dot' });
-    expect(current.versions![0]).toMatchObject({ id: 'v_camready', pdf: { sha256: sha256(PDF), bytes: PDF.length } });
+    expect(current.versions![0]).toMatchObject({
+      id: 'v_camready',
+      pdf: { url: 'https://arxiv.org/pdf/1706.03762v7' },
+    });
 
     const again = join(home, 'again');
     expect(await git(['clone', '-q', `${base}${clonePath(id)}`, again], home, { HOME: home })).toMatchObject({
       ok: true,
     });
-    expect(readFileSync(join(again, 'versions/v_camready.pdf'))).toEqual(PDF);
     expect(readFileSync(join(again, 'thumbnail.gif'))).toEqual(GIF);
   });
 
-  it('refuses a PDF committed without Git LFS, saying what to do', async () => {
+  it('refuses a version PDF file, saying to link it, and a picture committed without Git LFS, saying what to do', async () => {
     const { paperId, id } = await newPaper();
     const { actor, token } = await newPusher();
     const { name } = await gitIdentity(paperId, actor);
@@ -307,6 +315,14 @@ describe.skipIf(!LFS_BIN)('git lfs, end to end', () => {
     await git(['commit', '-q', '-m', 'Add a PDF'], clone);
     const pushed = await git(['push', 'origin', 'main'], clone);
     expect(pushed.ok).toBe(false);
-    expect(pushed.output).toContain('versions/v_x.pdf has to be a Git LFS pointer');
+    expect(pushed.output).toContain("versions/v_x.pdf: a version's PDF is a link now");
+
+    await git(['rm', '-q', 'versions/v_x.pdf'], clone);
+    writeFileSync(join(clone, 'thumbnail.gif'), GIF);
+    await git(['add', '-A'], clone);
+    await git(['commit', '-q', '--amend', '-m', 'Add a picture'], clone);
+    const again = await git(['push', 'origin', 'main'], clone);
+    expect(again.ok).toBe(false);
+    expect(again.output).toContain('thumbnail.gif has to be a Git LFS pointer');
   });
 });

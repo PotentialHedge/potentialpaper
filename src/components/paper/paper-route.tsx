@@ -11,7 +11,7 @@ import { PageHeader, PageView } from '@/components/pages/PageView';
 import type { PluginPageData } from '@/components/plugins/PluginPage';
 import { agentPaperPath, canonicalPaperId, parsePaperId, shortPath, type PaperScheme } from '@/lib/paper-ids';
 import { getDb } from '@/db';
-import { pageCurrent, pdfDocuments } from '@/db/schema';
+import { pageCurrent, pdfDocuments, pdfLinks } from '@/db/schema';
 import { findPaper, type FoundPaper } from '@/server/papers';
 import { submissionsOf } from '@/server/submissions';
 import { citationTags, paperFacts, paperJsonLd } from '@/lib/paper-facts';
@@ -60,7 +60,8 @@ const loadCurrent = cache(async (paperId: string) => {
       cover: pdfDocuments.coverUrl,
     })
     .from(pageCurrent)
-    .leftJoin(pdfDocuments, sql`${pdfDocuments.sha256} = ${pageCurrent.pdf} ->> 'sha256'`)
+    .leftJoin(pdfLinks, sql`${pdfLinks.url} = ${pageCurrent.pdf} ->> 'url'`)
+    .leftJoin(pdfDocuments, eq(pdfDocuments.sha256, pdfLinks.sha256))
     .where(eq(pageCurrent.pageId, paperId));
   return row;
 });

@@ -1,14 +1,13 @@
 import { createHash } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { getDb, type Database } from '@/db';
-import { accounts, evidenceFiles, pdfDocuments, type EvidenceFile } from '@/db/schema';
+import { accounts, evidenceFiles, type EvidenceFile } from '@/db/schema';
 import { AGENT_FILE_TEXT_TYPES } from '@/lib/agent-posts';
-import type { VersionPdf } from '@/lib/versions';
 import { ApiError } from './api/errors';
 import { trustedAccount } from './auth';
 import { recordLfsObject } from './lfs';
 import { storeImage, storeMedia } from './media';
-import type { Reader } from './pages/repo';
+import { recordPdfLink } from './pdfs/links';
 import { imageType, MAX_LFS_PDF_BYTES, MAX_THUMBNAIL_BYTES } from './pages/rules';
 import { consume, rateLimitHeaders, type RateLimitConfig } from './ratelimit';
 
@@ -17,8 +16,9 @@ import { consume, rateLimitHeaders, type RateLimitConfig } from './ratelimit';
  * page), and PDFs of a paper's versions (`lib/versions.ts`). The bytes are public in R2 under their hash as
  * soon as they are stored, so only verified accounts may upload, and `evidence_files` records who did.
  *
- * A PDF is stored where the page PDFs are (`pdf/<sha256>.pdf`), and gets a `pdf_documents` row, so the
- * ingest pipeline extracts its text, which is what comparing two versions diffs.
+ * A PDF is stored in R2 under its hash (`pdf/<sha256>.pdf`), and a version links to it by the address it is
+ * stored at. Its `pdf_links` row says what that address holds, so the ingest service reads its text (which
+ * comparing two versions diffs) without fetching it to learn its hash.
  */
 
 const UPLOAD_BUDGET: RateLimitConfig = { burst: 40, perSecond: 40 / 3600 };
@@ -122,8 +122,8 @@ async function spend(accountId: string | null): Promise<void> {
 }
 
 /**
- * Stores a file and records who stored it. `accountId` is `null` for the system (imports). A PDF also gets a
- * `pdf_documents` row, for ingest.
+ * Stores a file and records who stored it. `accountId` is `null` for the system (imports). A PDF's address is
+ * also recorded as a link to its bytes, for ingest (`pdf_links`).
  */
 export async function storeFile(
   accountId: string | null,
@@ -145,11 +145,7 @@ export async function storeFile(
     devDir: process.env.EVIDENCE_FILES_DIR,
     devPath: '/files',
   });
-  if (pdf) {
-    await database.insert(pdfDocuments).values({ sha256, url, bytes: bytes.length }).onConflictDoNothing();
-    // So a version can have it as its `versions/<id>.pdf` (`server/lfs.ts`).
-    await recordLfsObject(database, { sha256, bytes: bytes.length, type, url, accountId });
-  }
+  if (pdf) await recordPdfLink(database, { url, sha256, bytes: bytes.length });
   const [file] = await database
     .insert(evidenceFiles)
     .values({ accountId, sha256, type, name, bytes: bytes.length, url, source: options.source ?? null })
@@ -206,50 +202,23 @@ export async function fetchPdf(
   return storeFile(accountId, bytes, 'paper.pdf', { source: address, database, counted: true });
 }
 
-/**
- * A version's PDF from the address the editor sends: one of ours, which has to be a PDF uploaded or copied
- * here, so the pointer's hash is ours to vouch for.
- */
-export async function versionPdfAt(url: string, database: Reader = getDb()): Promise<VersionPdf> {
-  // Uploaded or copied here, or a PDF a page already points at.
-  const { rows } = await database.execute<{ sha256: string; bytes: number; url: string; source: string | null }>(sql`
-    (select sha256, bytes, url, source from evidence_files
-      where url = ${url} and type = 'application/pdf' order by created_at limit 1)
-    union all
-    (select sha256, bytes, url, null from pdf_documents where url = ${url} and bytes is not null limit 1)
-    union all
-    -- A page's own PDF, before the ingest has read its size.
-    (select pdf->>'sha256', (pdf->>'bytes')::bigint, pdf->>'url', pdf->>'source' from page_current
-      where pdf->>'url' = ${url} and pdf->>'bytes' is not null limit 1)
-    limit 1
-  `);
-  const row = rows[0];
-  if (!row) {
-    throw new ApiError(
-      422,
-      'validation_error',
-      'a version’s PDF has to be uploaded or copied here first (/api/v1/files)',
-    );
-  }
-  return { sha256: row.sha256, bytes: Number(row.bytes), url: row.url, ...(row.source ? { source: row.source } : {}) };
-}
+/** Why a PDF can't go in a page's Git LFS: a version links to its PDF (layout 8). */
+export const PDF_IS_A_LINK =
+  'a version’s PDF is a link in its versions/<id>.json, "pdf": { "url": "https://…" }, not a file in the page: to upload one, POST it to /api/v1/files and use the url it answers';
 
 /**
- * Stores what `git lfs` uploads (`server/git/lfs.ts`): a PDF, as a version's PDF is, or a picture, where the
- * picture editor puts one. Either is recorded in `lfs_objects`, so a pushed pointer may name it. Nothing else
- * goes in a page's Git LFS, so nothing else is taken.
+ * Stores what `git lfs` uploads (`server/git/lfs.ts`): the picture, where the picture editor puts one, recorded in
+ * `lfs_objects` so a pushed pointer may name it. Nothing else goes in a page's Git LFS, so nothing else is taken: a
+ * version's PDF is a link (`PDF_IS_A_LINK`).
  */
 export async function storeLfsUpload(accountId: string, bytes: Buffer, database: Database = getDb()): Promise<void> {
-  if (isPdf(bytes)) {
-    await storeFile(accountId, bytes, 'paper.pdf', { database });
-    return;
-  }
+  if (isPdf(bytes)) throw new ApiError(422, 'validation_error', PDF_IS_A_LINK);
   const type = imageType(bytes);
   if (!type) {
     throw new ApiError(
       422,
       'validation_error',
-      'a page keeps only PDFs and pictures (PNG, JPEG, GIF, WebP, AVIF) with Git LFS',
+      'a page keeps only its picture (PNG, JPEG, GIF, WebP, AVIF) with Git LFS',
     );
   }
   if (bytes.length > MAX_THUMBNAIL_BYTES) {

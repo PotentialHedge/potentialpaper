@@ -1,7 +1,16 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { getDb } from '@/db';
-import { accountEmails, accounts, authorClaims, pageCurrent, pdfDocuments, submissions, venues } from '@/db/schema';
+import {
+  accountEmails,
+  accounts,
+  authorClaims,
+  pageCurrent,
+  pdfDocuments,
+  pdfLinks,
+  submissions,
+  venues,
+} from '@/db/schema';
 import { commitPage } from '@/server/pages/commit';
 import { savePaper } from '@/server/papers';
 import { linkedAuthors } from '@/server/user-pages';
@@ -24,11 +33,10 @@ async function paper(emails: string[] = [], firstPageRaw = ''): Promise<string> 
   const actor = { kind: 'account', accountId: editor.id, isAdmin: false } as const;
   await commitPage(paperId, null, actor, [{ path: 'community/10-notes.md', content: '# Notes\n\nHi.\n' }], 'Notes');
   const sha256 = 'a'.repeat(64);
-  await getDb()
-    .update(pageCurrent)
-    .set({ pdf: { sha256, bytes: 1, url: `https://example.org/${sha256}.pdf` } as never })
-    .where(eq(pageCurrent.pageId, paperId));
-  await getDb().insert(pdfDocuments).values({ sha256, url: 'https://example.org/a.pdf', emails, firstPageRaw });
+  const url = 'https://example.org/a.pdf';
+  await getDb().update(pageCurrent).set({ pdf: { url } }).where(eq(pageCurrent.pageId, paperId));
+  await getDb().insert(pdfDocuments).values({ sha256, url, emails, firstPageRaw });
+  await getDb().insert(pdfLinks).values({ url, sha256 });
   return paperId;
 }
 

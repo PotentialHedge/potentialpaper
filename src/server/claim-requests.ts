@@ -30,7 +30,8 @@ export async function paperAddresses(
   const { rows } = await database.execute<{ emails: string[]; first_page_raw: string | null; authors: string[] }>(sql`
     select d.emails, d.first_page_raw, p.authors
       from page_current c
-      join pdf_documents d on d.sha256 = c.pdf ->> 'sha256'
+      join pdf_links lk on lk.url = c.pdf ->> 'url'
+      join pdf_documents d on d.sha256 = lk.sha256
       join papers p on p.id = c.page_id
      where c.page_id = ${paperId}
   `);
@@ -224,7 +225,9 @@ export async function claimSuggestions(
   const candidates = query
     ? sql`select p.id from papers p where p.merged_into is null and ${textMatch} limit 500`
     : sql`
-        select c.page_id as id from page_current c join pdf_documents d on d.sha256 = c.pdf ->> 'sha256'
+        select c.page_id as id from page_current c
+          join pdf_links lk on lk.url = c.pdf ->> 'url'
+          join pdf_documents d on d.sha256 = lk.sha256
          where d.emails && coalesce(${own}, '{}')
         union
         select p.id from papers p where cardinality(${namesArray}) > 0 and p.authors ?| ${namesArray}`;
@@ -249,7 +252,8 @@ export async function claimSuggestions(
            ${UNDER_REVIEW(sql`p.id`)} as under_review
       from cand join papers p on p.id = cand.id
       left join page_current c on c.page_id = p.id
-      left join pdf_documents d on d.sha256 = c.pdf ->> 'sha256'
+      left join pdf_links lk on lk.url = c.pdf ->> 'url'
+      left join pdf_documents d on d.sha256 = lk.sha256
       left join author_claims mine on mine.paper_id = p.id and mine.account_id = ${accountId}
      where p.merged_into is null and jsonb_array_length(p.authors) > 0
        -- One under review is found only by an address of the account's on it, and its names aren't shown.

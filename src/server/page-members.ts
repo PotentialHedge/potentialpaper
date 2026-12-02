@@ -86,7 +86,8 @@ function affiliationSources(paperIds: SQL | null) {
         union all
         select c.page_id, s.domain, ${PRINTED_ADDRESS_WEIGHT}::float8
           from page_current c
-          join pdf_documents d on d.sha256 = c.pdf ->> 'sha256'
+          join pdf_links lk on lk.url = c.pdf ->> 'url'
+          join pdf_documents d on d.sha256 = lk.sha256
           cross join lateral unnest(d.emails) e(email)
           cross join lateral domain_suffixes(split_part(e.email, '@', 2)) s(domain)
           ${printed}

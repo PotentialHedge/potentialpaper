@@ -644,6 +644,16 @@ export async function checkTree(db: Reader, check: TreeCheck): Promise<string[]>
       throw new ApiError(422, 'validation_error', 'the path is not in Unicode normal form (NFC)', { path });
     }
     checkPath(path, after.has(path) ? undefined : null, roles, migration);
+    // A version's PDF is a link in its file (layout 8): a Git LFS one from before may stay, or go, but not come.
+    const pdfOf = !migration && after.has(path) ? versionPdfIdOf(path) : null;
+    if (pdfOf) {
+      throw new ApiError(
+        422,
+        'validation_error',
+        `${path}: a version's PDF is a link now: put its address in ${versionPath(pdfOf)} as "pdf": { "url": "https://…" } (to upload one, POST it to /api/v1/files and use the url it answers)`,
+        { path },
+      );
+    }
   }
   // A protected page holds back the community's paths from those below its level (`page-protection.ts`).
   if (!migration) await checkProtection(db, check.pageId, roles, changed);

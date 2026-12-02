@@ -1,8 +1,8 @@
 /**
  * The versions of a paper: a preprint, its workshop and conference submissions, the camera-ready, a journal
  * version. A paper is one work (DESIGN.md §3), and each version is a file of the page's repo,
- * `versions/<id>.json`, so they get history, diffs, revert and blame like the rest of the page. Each can carry its own PDF, which
- * is how two versions are compared, and the evidence that it is what it says.
+ * `versions/<id>.json`, so they get history, diffs, revert and blame like the rest of the page. Each can link to its own PDF,
+ * which is how two versions are compared, and carry the evidence that it is what it says.
  *
  * Pure, so the server, the editor and the tests share it.
  */
@@ -86,21 +86,27 @@ export interface Presentation {
 }
 
 /**
- * A version's PDF, hosted here by its SHA-256 as the page's own is. In the repo it is two things: the PDF
- * itself beside the version's file, `versions/<id>.pdf` (a Git LFS pointer, which has the hash and size), and
- * the rest in the version's file as `"pdf": { "source", "license" }` (`VersionPdfInfo`).
+ * A version's PDF: a link to it, in the version's file as `"pdf": { "url", "source", "license" }`. The link is
+ * wherever the PDF is (arXiv, OpenReview, a proceedings site), or its address here when it was uploaded (R2, by its
+ * SHA-256). The ingest service fetches it and keeps only what it derives (`server/pdfs/ingest.ts`).
+ *
+ * Before layout 8 a version's PDF was a Git LFS file beside its file, `versions/<id>.pdf`, and the version's file said
+ * only its `source` and `license`. Such a version, until `pages:migrate-pdf-links` moves it, is read with the
+ * pointer's `sha256` and `bytes` and its stored address as `url`, and written back the same way.
  */
 export interface VersionPdf {
-  sha256: string;
-  bytes: number;
+  /** Where the PDF is: `https:`, or a path on this site for an upload in development. */
   url: string;
-  /** Where it was copied from, when it was copied rather than uploaded. */
+  /** Where it was copied from, when that is not `url`. */
   source?: string;
   license?: string;
+  /** Only on a version whose PDF is still `versions/<id>.pdf` (Git LFS, before layout 8). */
+  sha256?: string;
+  bytes?: number;
 }
 
-/** What a version's file says about its PDF. */
-export type VersionPdfInfo = Pick<VersionPdf, 'source' | 'license'>;
+/** What a version's file says about its PDF: its link, and where it came from and under what license. */
+export type VersionPdfInfo = Partial<Pick<VersionPdf, 'url' | 'source' | 'license'>>;
 
 export interface PaperVersion {
   /** Stable, so the compare page's links keep working when versions are added or reordered. */
@@ -267,9 +273,9 @@ const FIELD_PROBLEMS: Record<string, string> = {
 };
 
 const PDF_PROBLEMS: Record<string, string> = {
-  sha256: 'has a PDF without a SHA-256',
-  bytes: 'has a PDF without its size',
-  url: 'has a PDF without an address',
+  sha256: 'has a PDF with a bad SHA-256',
+  bytes: 'has a PDF with a bad size',
+  url: 'has a PDF whose “url” is not an https address',
   source: 'has a PDF with a bad source',
   license: 'has a PDF with a bad license',
 };
@@ -279,7 +285,7 @@ function firstProblem(error: z.ZodError): string {
   const [field, sub] = issue.path.map(String);
   if (issue.code === 'unrecognized_keys') {
     return field === 'pdf'
-      ? `has “pdf.${issue.keys[0]}”; the PDF itself is versions/<id>.pdf, and “pdf” only says its “source” and “license”`
+      ? `has “pdf.${issue.keys[0]}”; “pdf” says its “url”, and where it came from (“source”) and its “license”`
       : `has an unknown field “${issue.keys[0]}”`;
   }
   if (field === undefined) return 'is not an object';
@@ -289,37 +295,58 @@ function firstProblem(error: z.ZodError): string {
   return FIELD_PROBLEMS[field] ?? issue.message;
 }
 
+/** A PDF's link: `https:`, or a path on this site (an upload in development, which has no R2). */
+const pdfUrl = z
+  .string()
+  .max(MAX_URL)
+  .refine((url) => /^\/[^/\\]/.test(url) || URL.parse(url)?.protocol === 'https:')
+  .meta({ format: 'uri-reference' });
+
+/** Why this can't be a PDF's link, or `null`. */
+export function pdfUrlProblem(url: string): string | null {
+  return pdfUrl.safeParse(url).success ? null : 'needs an https address';
+}
+
 const pdfSourceShape = {
-  source: httpUrl(MAX_URL).optional().meta({ description: 'Where the PDF was copied from.' }),
-  license: text(100).optional().meta({ description: 'The license it was copied under, such as "CC BY 4.0".' }),
+  source: httpUrl(MAX_URL).optional().meta({ description: 'Where the PDF was copied from, when that is not its url.' }),
+  license: text(100).optional().meta({ description: 'The license it is shared under, such as "CC BY 4.0".' }),
 };
 
-/** A version as the site holds it: with its id, and its PDF where it is hosted. */
+/** A version as the site holds it: with its id, and its PDF's link. */
 const paperVersionSchema = z.strictObject({
   id: z.string().regex(VERSION_ID),
   ...versionShape,
   pdf: z
     .strictObject({
-      sha256: z.string().regex(/^[0-9a-f]{64}$/),
-      bytes: z.number().int().positive(),
-      url: z.string().refine((url) => /^\/[^/\\]/.test(url) || URL.parse(url)?.protocol === 'https:'),
+      url: pdfUrl,
       ...pdfSourceShape,
+      sha256: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .optional(),
+      bytes: z.number().int().positive().optional(),
     })
     .optional(),
 });
 
 /**
  * A `versions/<id>.json`: the one definition, which both checks the file and is the JSON Schema editors and the
- * pre-commit hook check it with (`server/pages/schemas.ts`). The id is the file's name; the PDF is the file beside
- * it, `versions/<id>.pdf`, and `pdf` only says where it came from.
+ * pre-commit hook check it with (`server/pages/schemas.ts`). The id is the file's name. `pdf.url` is the link to the
+ * version's PDF; a file from before layout 8 has none, as its PDF is `versions/<id>.pdf` beside it.
  */
 export const versionFileSchema = z
   .strictObject({
     ...versionShape,
     pdf: z
-      .strictObject(pdfSourceShape)
+      .strictObject({
+        url: pdfUrl.optional().meta({
+          description:
+            'The link to the PDF: https://arxiv.org/pdf/2606.18022v1, https://openreview.net/pdf?id=…, or the address an upload to the site answered.',
+        }),
+        ...pdfSourceShape,
+      })
       .optional()
-      .meta({ description: 'Where versions/<id>.pdf, beside this file, came from: needed when it was copied.' }),
+      .meta({ description: "The version's PDF: its link, and its license when known." }),
   })
   .meta({
     title: 'Version',
@@ -334,8 +361,9 @@ export function versionProblem(value: unknown): string | null {
 }
 
 /**
- * The version in `versions/<id>.json`, without its PDF, and what the file says about the PDF; or why it
- * isn't one. The id is the file's name, not a field. The PDF itself is `versions/<id>.pdf`.
+ * The version in `versions/<id>.json`, with its PDF when the file links to one, and what the file says about the
+ * PDF; or why it isn't one. The id is the file's name, not a field. A file without `pdf.url` may still have a PDF
+ * from before layout 8, `versions/<id>.pdf` beside it, which `server/pages/content.ts` reads with `pdfInfo`.
  */
 export function parseVersionFile(
   id: string,
@@ -354,8 +382,10 @@ export function parseVersionFile(
   if (!parsed.success) return { problem: firstProblem(parsed.error) };
   const { pdf, ...rest } = value as Record<string, unknown>;
   const version = { id, ...rest } as PaperVersion;
-  const { source, license } = (pdf ?? {}) as VersionPdfInfo;
-  return { version, pdfInfo: { ...(source ? { source } : {}), ...(license ? { license } : {}) } };
+  const { url, source, license } = (pdf ?? {}) as VersionPdfInfo;
+  const pdfInfo = { ...(url ? { url } : {}), ...(source ? { source } : {}), ...(license ? { license } : {}) };
+  if (url) version.pdf = pdfInfo as VersionPdf;
+  return { version, pdfInfo };
 }
 
 /** Fields in a fixed order, so that a file only changes where the version does. The id is the file's name. */
@@ -373,15 +403,19 @@ const ORDER: (keyof PaperVersion)[] = [
 ];
 
 /**
- * A version's file: a field to a line, so two people changing different fields of it merge. Of its PDF only
- * the source and license, as the PDF is a file of its own (`versions/<id>.pdf`).
+ * A version's file: a field to a line, so two people changing different fields of it merge. Its PDF is its link;
+ * one still kept as `versions/<id>.pdf` (`sha256`, before layout 8) keeps only its source and license here.
  */
 export function encodeVersionFile(version: PaperVersion): string {
   const ordered: Record<string, unknown> = {};
   for (const key of ORDER) {
     if (key === 'pdf') {
-      const { source, license } = version.pdf ?? {};
-      if (source || license) ordered.pdf = { ...(source ? { source } : {}), ...(license ? { license } : {}) };
+      const { url: link, source, license, sha256 } = version.pdf ?? {};
+      const url = sha256 ? undefined : link;
+      // The link is where it came from, unless it was copied from elsewhere.
+      const from = source && source !== url ? source : undefined;
+      if (url || from || license)
+        ordered.pdf = { ...(url ? { url } : {}), ...(from ? { source: from } : {}), ...(license ? { license } : {}) };
     } else if (version[key] !== undefined) {
       ordered[key] = version[key];
     }
@@ -478,7 +512,7 @@ export function versionStanding(version: Pick<PaperVersion, 'submissions'>): str
 }
 
 /**
- * The paper's PDF: the newest version's that has one. Every PDF belongs to a version, so the page shows the
+ * The paper's PDF: the newest version's that has one. Every PDF belongs to a version, so the page links to the
  * latest text it has.
  */
 export function paperPdfOf<T extends Pick<PaperVersion, 'date' | 'pdf'>>(versions: readonly T[]): VersionPdf | null {

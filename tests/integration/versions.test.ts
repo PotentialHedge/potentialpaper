@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { getDb } from '@/db';
-import { pageCurrent, pageEvents, pdfDocuments } from '@/db/schema';
+import { pageCurrent, pageEvents, pdfDocuments, pdfLinks } from '@/db/schema';
 import { historyWithHandles } from '@/server/pages/edit';
 import { rebuildAllPages } from '@/server/pages/projections';
 import { savePaper } from '@/server/papers';
@@ -36,7 +36,7 @@ async function uploadPdf(cookie: string, text: string) {
   form.set('file', pdfFile(text));
   const res = await api('POST', '/files', { cookie, form });
   expect(res.status).toBe(201);
-  return res.body as { url: string; sha256: string; type: string };
+  return res.body as { url: string; sha256: string; type: string; bytes: number };
 }
 
 beforeEach(resetDatabase);
@@ -86,7 +86,10 @@ describe('versions', () => {
     expect(loaded.head).toBe(first.body.head);
     expect(loaded.versions.map((v: { label: string }) => v.label)).toEqual(['SPIGM @ ICML 2026', 'ICLR 2027']);
     const [workshop, iclr] = loaded.versions;
-    expect(workshop.pdf).toMatchObject({ sha256: workshopPdf.sha256, url: workshopPdf.url });
+    // A version links to its PDF, by the address the upload answered; the link knows its bytes, so none is fetched.
+    expect(workshop.pdf).toEqual({ url: workshopPdf.url });
+    const [link] = await getDb().select().from(pdfLinks).where(eq(pdfLinks.url, workshopPdf.url));
+    expect(link).toMatchObject({ sha256: workshopPdf.sha256, bytes: workshopPdf.bytes });
 
     // Bob marks ICLR accepted while Ada, from the same base, adds a note to the workshop: both stay.
     const bobs = await api('POST', '/pages/versions', {
@@ -154,16 +157,29 @@ describe('versions', () => {
     expect(compared?.text).toMatchObject({ status: 'diff', diff: { stats: { removed: 1, added: 1, unchanged: 1 } } });
   });
 
-  it('refuse a PDF that was not stored here, bad evidence, and the unverified', async () => {
+  it('link to a PDF anywhere on https, and refuse any other link, bad evidence, and the unverified', async () => {
     await paper();
     const ada = await signUp('ada@ethz.ch');
     const version = { label: 'arXiv v1', kind: 'preprint' };
-    const foreign = await api('POST', '/pages/versions', {
+    const linked = await api('POST', '/pages/versions', {
       cookie: ada,
-      body: { paper: PAPER, baseOid: null, versions: [{ ...version, pdf: { url: 'https://evil.example/x.pdf' } }] },
+      body: {
+        paper: PAPER,
+        baseOid: null,
+        versions: [{ ...version, pdf: { url: 'https://arxiv.org/pdf/2606.18022v1', license: 'CC BY 4.0' } }],
+      },
     });
-    expect(foreign.status).toBe(422);
-    expect(foreign.body.error.message).toMatch(/uploaded or copied here/);
+    expect(linked.status).toBe(200);
+    const { body: loaded } = await api('GET', `/pages/versions?scheme=${PAPER.scheme}&value=${PAPER.value}`);
+    expect(loaded.versions[0].pdf).toEqual({ url: 'https://arxiv.org/pdf/2606.18022v1', license: 'CC BY 4.0' });
+    for (const url of ['http://example.org/x.pdf', 'file:///etc/passwd', 'javascript:alert(1)']) {
+      const refused = await api('POST', '/pages/versions', {
+        cookie: ada,
+        body: { paper: PAPER, baseOid: linked.body.head, versions: [{ ...version, pdf: { url } }] },
+      });
+      expect(refused.status).toBe(422);
+      expect(refused.body.error.message).toMatch(/https/);
+    }
     const badEvidence = await api('POST', '/pages/versions', {
       cookie: ada,
       body: { paper: PAPER, baseOid: null, versions: [version], evidence: ['javascript:alert(1)'] },

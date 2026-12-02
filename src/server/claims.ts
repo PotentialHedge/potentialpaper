@@ -132,7 +132,8 @@ function addressMatches(pairs: SQL, where: SQL = sql`true`): SQL {
     select distinct on (ac.account_id, ac.paper_id) ac.account_id, ac.paper_id, m.email, d.sha256
     from (${pairs}) ac
     join page_current c on c.page_id = ac.paper_id
-    join pdf_documents d on d.sha256 = c.pdf ->> 'sha256'
+    join pdf_links lk on lk.url = c.pdf ->> 'url'
+    join pdf_documents d on d.sha256 = lk.sha256
     cross join lateral (
       select o.email from (${CONFIRMED_ADDRESSES}) o
        where o.account_id = ac.account_id and o.email = any(d.emails)
@@ -165,7 +166,9 @@ export async function ownAddressesOnPaper(
 ): Promise<{ onPaper: string[]; hasPdfEmails: boolean; own: string[] }> {
   const { rows } = await database.execute<{ email: string; on_paper: boolean; has_pdf_emails: boolean }>(sql`
     with pdf as (
-      select d.emails from page_current c join pdf_documents d on d.sha256 = c.pdf ->> 'sha256'
+      select d.emails from page_current c
+        join pdf_links lk on lk.url = c.pdf ->> 'url'
+        join pdf_documents d on d.sha256 = lk.sha256
        where c.page_id = ${paperId}
     ), own as (
       select o.email from (${CONFIRMED_ADDRESSES}) o where o.account_id = ${accountId}
@@ -342,7 +345,8 @@ export async function claimByEmail(
     from (${CONFIRMED_ADDRESSES}) own
     join accounts a on a.id = own.account_id and a.verified_at is not null and not a.is_bot
     join pdf_documents d on own.email = any(d.emails)
-    join page_current c on c.pdf ->> 'sha256' = d.sha256
+    join pdf_links lk on lk.sha256 = d.sha256
+    join page_current c on c.pdf ->> 'url' = lk.url
     join papers p on p.id = c.page_id
     where ${sql.join(filters, sql` and `)}
       and not exists (select from author_claims ac where ac.paper_id = c.page_id and ac.account_id = a.id)
