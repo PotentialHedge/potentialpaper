@@ -37,8 +37,21 @@ describe('arXiv feed', () => {
       metadataLicense: 'CC0-1.0',
       abstractLicense: 'CC0-1.0',
       versions: [
-        { label: 'arXiv v1', kind: 'preprint', date: '2017-06-12', url: 'https://arxiv.org/abs/1706.03762v1' },
-        { label: 'arXiv v7', kind: 'preprint', date: '2023-08-02', url: 'https://arxiv.org/abs/1706.03762v7' },
+        // Each links to its PDF at arXiv.
+        {
+          label: 'arXiv v1',
+          kind: 'preprint',
+          date: '2017-06-12',
+          url: 'https://arxiv.org/abs/1706.03762v1',
+          pdf: { url: 'https://arxiv.org/pdf/1706.03762v1' },
+        },
+        {
+          label: 'arXiv v7',
+          kind: 'preprint',
+          date: '2023-08-02',
+          url: 'https://arxiv.org/abs/1706.03762v7',
+          pdf: { url: 'https://arxiv.org/pdf/1706.03762v7' },
+        },
         // Its journal_ref, as where it was published.
         { label: 'NeurIPS 2017', kind: 'journal', submissions: [{ venue: 'NeurIPS 2017', status: 'accepted' }] },
       ],
@@ -57,7 +70,13 @@ describe('arXiv feed', () => {
     expect(paper?.abstractLicense).toBeNull();
     // Only v1, so only one version, undated when the feed gives no date.
     expect(paper?.versions).toEqual([
-      { label: 'arXiv v1', kind: 'preprint', date: undefined, url: 'https://arxiv.org/abs/2001.00001v1' },
+      {
+        label: 'arXiv v1',
+        kind: 'preprint',
+        date: undefined,
+        url: 'https://arxiv.org/abs/2001.00001v1',
+        pdf: { url: 'https://arxiv.org/pdf/2001.00001v1' },
+      },
     ]);
   });
 

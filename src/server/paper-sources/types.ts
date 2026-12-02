@@ -21,6 +21,8 @@ export interface SourceVersion {
   kind: VersionKind;
   date?: string;
   url?: string;
+  /** The link to its PDF, when the source has one for this version. */
+  pdf?: { url: string };
   /** Where it was published, when the source says: a journal, a conference's proceedings. */
   submissions?: VersionSubmission[];
 }

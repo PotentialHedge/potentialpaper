@@ -29,8 +29,9 @@ interface AtomEntry {
 }
 
 /**
- * The versions an entry tells of: v1 when it was published, and the newest when it was last updated. The feed
- * dates no version in between, so those wait for whoever knows them (`import-versions`).
+ * The versions an entry tells of: v1 when it was published, and the newest when it was last updated, each linking
+ * to its PDF at arXiv. The feed dates no version in between, so those wait for whoever knows them
+ * (`import-versions`).
  */
 function arxivVersions(entry: AtomEntry, id: string): SourceVersion[] {
   const latest = Number(/v(\d+)$/.exec(entry.id ?? '')?.[1] ?? 1);
@@ -40,6 +41,7 @@ function arxivVersions(entry: AtomEntry, id: string): SourceVersion[] {
     kind: 'preprint',
     date,
     url: `https://arxiv.org/abs/${id}v${n}`,
+    pdf: { url: `https://arxiv.org/pdf/${id}v${n}` },
   });
   const versions = [version(1, day(entry.published))];
   if (latest > 1) versions.push(version(latest, day(entry.updated)));
