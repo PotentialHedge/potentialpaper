@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { linkChanges, versionChanges } from '@/server/pages/content';
 import { htmlProblem, renderHtmlSection } from '@/server/pages/html';
-import { planLayout, planLfs, planOwners, planVenueData } from '@/server/pages/layout-migration';
+import {
+  pdfLinkFrom,
+  planLayout,
+  planLfs,
+  planOwners,
+  planPdfLinks,
+  planVenueData,
+} from '@/server/pages/layout-migration';
 import { parseReviewFile, parseVenueFormsFile } from '@/lib/review-files';
 import { parseVersionFile } from '@/lib/versions';
 import {
@@ -461,5 +468,80 @@ describe('the move to venue pages (layout 7)', () => {
       else after.set(path, content);
     }
     expect(planVenueData({ kind: 'paper' }, after, context)).toEqual([]);
+  });
+});
+
+describe('the move to PDF links (layout 8)', () => {
+  const A = 'a'.repeat(64);
+  const B = 'b'.repeat(64);
+  const C = 'c'.repeat(64);
+  const pointer = (sha: string, size: number) =>
+    `version https://git-lfs.github.com/spec/v1\noid sha256:${sha}\nsize ${size}\n`;
+  const r2 = (sha: string) => `https://pdfs.example.org/pdf/${sha}.pdf`;
+  const metadata = (kind: string, layout = 7) => `{\n  "layout": ${layout},\n  "kind": "${kind}",\n  "key": "k"\n}\n`;
+  const context = { storedAt: (sha: string) => (sha === C ? undefined : r2(sha)), readme: '# T\n\nnew\n' };
+
+  it('links to where a PDF was copied from when that is the PDF, else to the copy here', () => {
+    expect(pdfLinkFrom('https://openreview.net/pdf?id=Abc')).toBe('https://openreview.net/pdf?id=Abc');
+    expect(pdfLinkFrom('https://arxiv.org/abs/1706.03762v2')).toBe('https://arxiv.org/pdf/1706.03762v2');
+    expect(pdfLinkFrom('https://export.arxiv.org/pdf/1706.03762.pdf')).toBe('https://arxiv.org/pdf/1706.03762');
+    expect(pdfLinkFrom('https://proceedings.mlr.press/v202/x23a/x23a.pdf')).toBe(
+      'https://proceedings.mlr.press/v202/x23a/x23a.pdf',
+    );
+    expect(pdfLinkFrom('https://openreview.net/forum?id=Abc')).toBeNull();
+    expect(pdfLinkFrom('http://example.org/a.pdf')).toBeNull();
+    expect(pdfLinkFrom(undefined)).toBeNull();
+  });
+
+  it("moves each version's PDF into its file as a link, with the bytes it is known to hold", () => {
+    const files = new Map([
+      ['.potentialpaper/metadata.json', metadata('paper')],
+      ['README.md', '# T\n\nold\n'],
+      [
+        'versions/v_a.json',
+        '{\n  "kind": "submitted",\n  "label": "ICLR",\n  "pdf": {\n    "source": "https://openreview.net/pdf?id=Abc",\n    "license": "CC BY 4.0"\n  }\n}\n',
+      ],
+      ['versions/v_a.pdf', pointer(A, 10)],
+      ['versions/v_b.json', '{\n  "kind": "other",\n  "label": "Upload"\n}\n'],
+      ['versions/v_b.pdf', pointer(B, 20)],
+      ['versions/v_c.json', '{\n  "kind": "other",\n  "label": "Lost"\n}\n'],
+      ['versions/v_c.pdf', pointer(C, 30)],
+      ['versions/v_d.json', '{\n  "kind": "other",\n  "label": "None"\n}\n'],
+    ]);
+    const { changes, links } = planPdfLinks({ kind: 'paper' }, files, context);
+    const after = new Map(files);
+    for (const change of changes) {
+      if (change.content === null) after.delete(change.path);
+      else after.set(change.path, change.content);
+    }
+    expect(layoutVersionOf(after.get('.potentialpaper/metadata.json'))).toBe(8);
+    expect([...after.keys()].filter((path) => path.endsWith('.pdf'))).toEqual([]);
+    expect(after.get('README.md')).toBe(context.readme);
+    const pdfOf = (id: string) => {
+      const parsed = parseVersionFile(id, after.get(`versions/${id}.json`)!);
+      return 'version' in parsed ? parsed.version.pdf : 'problem';
+    };
+    // Copied from OpenReview's PDF: linked there, its source said once, as the link.
+    expect(pdfOf('v_a')).toEqual({ url: 'https://openreview.net/pdf?id=Abc', license: 'CC BY 4.0' });
+    // Uploaded here: linked to its copy in R2.
+    expect(pdfOf('v_b')).toEqual({ url: r2(B) });
+    // Never stored here, with nowhere to link: it showed nothing, and has nothing.
+    expect(pdfOf('v_c')).toBeUndefined();
+    expect(pdfOf('v_d')).toBeUndefined();
+    expect(changes.some((c) => c.path === 'versions/v_d.json')).toBe(false);
+    expect(links).toEqual([
+      { url: 'https://openreview.net/pdf?id=Abc', sha256: A, bytes: 10 },
+      { url: r2(B), sha256: B, bytes: 20 },
+    ]);
+    for (const [path, text] of after) if (path.startsWith('versions/')) expect(contentProblem(path, text)).toBeNull();
+  });
+
+  it('only says the layout on other kinds, and leaves a page at layout 8 alone', () => {
+    const venue = new Map([['.potentialpaper/metadata.json', metadata('venue')]]);
+    expect(planPdfLinks({ kind: 'venue' }, venue, context).changes.map((c) => c.path)).toEqual([
+      '.potentialpaper/metadata.json',
+    ]);
+    const moved = new Map([['.potentialpaper/metadata.json', metadata('paper', 8)]]);
+    expect(planPdfLinks({ kind: 'paper' }, moved, context)).toEqual({ changes: [], links: [] });
   });
 });

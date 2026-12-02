@@ -14,11 +14,15 @@ import {
   layoutProblem,
   layoutVersionOf,
   METADATA_PATH,
+  parseLfsPointer,
   PDF_TYPE,
+  README_PATH,
   THUMBNAIL_PATH,
   THUMBNAIL_TYPES,
   thumbnailImagePath,
   versionIdOf,
+  versionPath,
+  versionPdfIdOf,
   versionPdfPath,
   withLayoutVersion,
 } from './rules';
@@ -357,4 +361,81 @@ export function planVenueData(
     changes.push({ path, content: encodeVersionFile(version) });
   }
   return changes;
+}
+
+/** What `planPdfLinks` needs to know beyond a page's files. */
+export interface PdfLinksContext {
+  /** Where this site stored the bytes of a hash (`lfs_objects.url`), if it did. */
+  storedAt: (sha256: string) => string | undefined;
+  /** The page's `README.md` as it is now (`starter.ts`), to write in place of an older one. */
+  readme?: string;
+}
+
+/** A PDF link a version's file can be moved to, with the bytes it is known to hold (`pdf_links`). */
+export interface KnownLink {
+  url: string;
+  sha256: string;
+  bytes: number;
+}
+
+/**
+ * The address a PDF copied from `source` can be linked at there: the source itself when it is the PDF (arXiv's or
+ * OpenReview's PDF, any `.pdf`), arXiv's PDF for its abstract page; else `null`, and the copy here is linked to.
+ */
+export function pdfLinkFrom(source: string | undefined): string | null {
+  const url = source ? URL.parse(source) : null;
+  if (!url || url.protocol !== 'https:') return null;
+  const host = url.hostname.replace(/^www\./, '');
+  if (host === 'arxiv.org' || host === 'export.arxiv.org') {
+    const id = /^\/(?:abs|pdf)\/(.+?)(?:\.pdf)?\/?$/.exec(url.pathname)?.[1];
+    return id ? `https://arxiv.org/pdf/${id}` : null;
+  }
+  if (host === 'openreview.net' && url.pathname === '/pdf' && url.searchParams.get('id')) return url.href;
+  return /\.pdf$/i.test(url.pathname) ? url.href : null;
+}
+
+/**
+ * Layout 8: a version's PDF is a link in its file, not a Git LFS file beside it. Each `versions/<id>.pdf` goes, and
+ * its version's file gains `"pdf": { "url" }`: where it was copied from when that is the PDF (`pdfLinkFrom`, keeping
+ * the bytes' hash as that link's, so nothing is fetched again), else its address here (R2, whose bytes stay). A
+ * pointer to bytes never stored here showed nothing: it goes, linked to its source if that is a PDF. A paper's `README.md` is
+ * brought up to date, and every page's `metadata.json` says layout 8. Pure: `scripts/migrate-pdf-links.ts` records
+ * `links` and commits `changes`, as the system. None if the page is there.
+ */
+export function planPdfLinks(
+  page: { kind: PageKind },
+  files: ReadonlyMap<string, string>,
+  context: PdfLinksContext,
+): { changes: FileChange[]; links: KnownLink[] } {
+  const metadata = files.get(METADATA_PATH);
+  if (metadata === undefined || (layoutVersionOf(metadata) ?? 0) >= 8) return { changes: [], links: [] };
+  const bumped = withLayoutVersion(metadata, 8);
+  const changes: FileChange[] = bumped ? [{ path: METADATA_PATH, content: bumped }] : [];
+  const links: KnownLink[] = [];
+  if (page.kind !== 'paper') return { changes, links };
+
+  for (const [path, text] of files) {
+    const id = versionPdfIdOf(path);
+    if (!id) continue;
+    changes.push({ path, content: null });
+    const pointer = parseLfsPointer(text);
+    const parsed = parseVersionFile(id, files.get(versionPath(id)) ?? '');
+    if (!('version' in parsed) || parsed.version.pdf) continue;
+    const { source, license } = parsed.pdfInfo;
+    const stored = pointer ? context.storedAt(pointer.sha256) : undefined;
+    const url = pdfLinkFrom(source) ?? stored;
+    const version: PaperVersion = { ...parsed.version };
+    if (url) {
+      version.pdf = { url, ...(source ? { source } : {}), ...(license ? { license } : {}) };
+      // Bytes this site holds are what the link holds; a pointer to none is fetched from its source like any link.
+      if (pointer && stored) links.push({ url, sha256: pointer.sha256, bytes: pointer.bytes });
+    }
+    const content = encodeVersionFile(version);
+    if (content !== files.get(versionPath(id))) changes.push({ path: versionPath(id), content });
+  }
+  const readme = files.get(README_PATH);
+  if (context.readme !== undefined && readme !== undefined && readme !== context.readme) {
+    changes.push({ path: README_PATH, content: context.readme });
+  }
+  return { changes, links };
 }

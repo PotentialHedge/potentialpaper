@@ -100,7 +100,7 @@ const PAPER_TREE: Row[] = [
   ['paper.json', 'title, authors, abstract'],
   ['owners/', "the authors' sections (only they may edit)"],
   ['community/', 'the community sections (anyone verified)'],
-  ['versions/', 'preprint, camera-ready…: <id>.json and its PDF'],
+  ['versions/', 'preprint, camera-ready…: <id>.json, with a link to its PDF'],
   ['links/', 'the links under the title'],
   ['thumbnail.png', 'the picture shown for the paper'],
   ['demos/', 'demos the sections show'],
@@ -157,9 +157,10 @@ small allowlist. ${paper ? 'Empty files are not shown. ' : ''}At most 256 KB a f
 ${
   paper
     ? `
-## PDFs and pictures
+## PDFs and the picture
 
-Kept with [Git LFS](https://git-lfs.com): run \`git lfs install\` once. PDFs up to 40 MB, the picture up to 8 MB.
+A version's PDF is a link in its file: \`"pdf": { "url": "https://arxiv.org/pdf/…" }\`. The picture is kept with
+[Git LFS](https://git-lfs.com): run \`git lfs install\` once. Up to 8 MB.
 `
     : ''
 }

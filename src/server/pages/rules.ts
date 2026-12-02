@@ -30,8 +30,8 @@ import { htmlProblem } from './html';
  *                                   (Markdown or HTML)
  *   owners/plugins.json             the plugins' panels the authors let into them (`lib/plugins/author-plugins.ts`)
  *   community/10-tl-dr.md           the community section, the same way
- *   versions/v_k3x9q2ab.json        a version of the paper, named by its id
- *   versions/v_k3x9q2ab.pdf         that version's PDF (Git LFS); every PDF of a paper is a version's
+ *   versions/v_k3x9q2ab.json        a version of the paper, named by its id, with a link to its PDF; every PDF of
+ *                                   a paper is a version's
  *   links/10-code.json              a link under the title
  *   thumbnail.png                   the paper's picture (Git LFS), or .jpg, .gif, .webp, .avif
  *   thumbnail.json                  its alt text and caption
@@ -49,8 +49,10 @@ import { htmlProblem } from './html';
  *   <part>/links.jsonl              that part's labeled links
  *   <part>/facts.jsonl              that part's rows of the infobox (papers and venues)
  *
- * PDFs and pictures are Git LFS pointers (`parseLfsPointer`): the repo holds their hash and size, the bytes
- * are in R2 (`server/lfs.ts`), and `git lfs` moves them through the batch API (`server/git/lfs.ts`).
+ * The picture is a Git LFS pointer (`parseLfsPointer`): the repo holds its hash and size, the bytes are in R2
+ * (`server/lfs.ts`), and `git lfs` moves them through the batch API (`server/git/lfs.ts`). A version's PDF is a link
+ * in its file; before layout 8 it was a pointer too, `versions/<id>.pdf`, which a commit may still keep or delete
+ * but not add (`check.ts`).
  */
 
 /** Files only the system and admins write. The one directory whose name may start with a dot. */
@@ -77,8 +79,10 @@ const SYSTEM_PATHS = new Set([METADATA_PATH]);
  *   7  a venue's name and forms are kept once, on its page: a venue page's `forms.json` holds its forms by source, a
  *      `submission.json` names only the venue's id (`submission/2`) and has no `forms.json` beside it, and an
  *      imported version entry names the venue's page (`"page"`) in place of its name (`planVenueData`)
+ *   8  a version's PDF is a link, `"pdf": { "url" }` in its file, not a Git LFS file `versions/<id>.pdf` beside it
+ *      (`planPdfLinks`)
  */
-export const LAYOUT_VERSION = 7;
+export const LAYOUT_VERSION = 8;
 
 /** The layout a page's `metadata.json` says it has; `null` if it says none, as the first layout's doesn't. */
 export function layoutVersionOf(metadata: string | undefined): number | null {
@@ -248,7 +252,7 @@ export function versionPath(id: string): string {
   return `${VERSIONS_DIR}/${id}.json`;
 }
 
-/** The version whose PDF a path is, as `versions/<id>.pdf`, or `null`. */
+/** The version whose PDF a path is, as `versions/<id>.pdf` (Git LFS, before layout 8), or `null`. */
 export function versionPdfIdOf(path: string): string | null {
   const match = /^versions\/([^/]+)\.pdf$/.exec(path);
   return match && VERSION_ID.test(match[1]) ? match[1] : null;
@@ -332,7 +336,7 @@ function kindLayout(kind: PageKind): string {
   }
   return (
     `pages hold .gitattributes, prek.toml, README.md, .potentialpaper/ (metadata.json), paper.json, ${sections}, ` +
-    'versions/<id>.json and <id>.pdf, links/ (named like 10-code.json), thumbnail.png (or .jpg, .gif, .webp, .avif) ' +
+    'versions/<id>.json, links/ (named like 10-code.json), thumbnail.png (or .jpg, .gif, .webp, .avif) ' +
     'and thumbnail.json, demos/<name>/, reviews/<source>/<submission>/ and extensions/'
   );
 }
@@ -430,7 +434,7 @@ const PAPER_RULES: PathRule[] = [
     layout: (path) =>
       versionIdOf(path) || versionPdfIdOf(path)
         ? null
-        : 'versions/ holds a file per version, named like v_k3x9q2ab.json, and its PDF beside it as v_k3x9q2ab.pdf',
+        : 'versions/ holds a file per version, named like v_k3x9q2ab.json, with a link to its PDF in it',
     // Facts about the paper that anyone verified can add to with evidence; the system writes them on import.
     denied: (roles) => (roles.system || roles.admin || roles.verified ? null : CONFIRM),
   },

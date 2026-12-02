@@ -38,6 +38,7 @@
     "pages:migrate-categories": "tsx scripts/migrate-categories.ts",
     "pages:migrate-paper-files": "tsx scripts/migrate-paper-files.ts",
     "pages:migrate-venue-data": "tsx scripts/migrate-venue-data.ts",
+    "pages:migrate-pdf-links": "tsx scripts/migrate-pdf-links.ts",
     "pages:add-starter": "tsx scripts/add-page-starter.ts",
     "ratings:rebuild": "tsx scripts/rebuild-ratings.ts",
     "pages:protect": "tsx scripts/protect-page.ts",
