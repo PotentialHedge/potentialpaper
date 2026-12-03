@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { Backlinks, Links, type PageCommon, Sections, Categories } from '@/components/pages/common';
+import { Backlinks, Links, type PageCommon, References, Sections, Categories } from '@/components/pages/common';
 import { pagePath } from '@/lib/kinds';
 import { ui } from '@/components/ui';
 import type { PanelId } from '@/lib/panels';
@@ -174,5 +174,6 @@ export const PAPER_PANELS: Record<PanelId<'paper'>, ComponentType<PanelProps>> =
   backlinks: Backlinks,
   versions: Versions,
   submissions: Submissions,
+  references: References,
   discussion: Discussion,
 };

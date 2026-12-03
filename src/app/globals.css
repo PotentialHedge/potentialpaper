@@ -213,6 +213,34 @@
   .md .demo-source {
     @apply font-mono;
   }
+  /* A link's preview (`LinkPreviews.tsx`): a manual popover, placed by script, fading in under the link. */
+  .link-preview {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  .link-preview:popover-open {
+    opacity: 1;
+    transform: none;
+  }
+  @starting-style {
+    .link-preview:popover-open {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .link-preview {
+      transition:
+        opacity 0.15s,
+        transform 0.15s,
+        display 0.15s,
+        overlay 0.15s;
+      transition-behavior: allow-discrete;
+    }
+  }
   .md .demo-missing {
     @apply text-muted italic;
   }

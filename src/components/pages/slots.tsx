@@ -6,7 +6,7 @@ import { AddFactRow, OwnFactRows } from './OwnFacts';
 import type { OrgOverview } from '@/server/org-pages';
 import type { ScopePaper } from '@/server/page-members';
 import type { UserPageView } from '@/server/user-pages';
-import { Backlinks, Links, type PageCommon, Sections, Categories } from './common';
+import { Backlinks, Links, type PageCommon, References, Sections, Categories } from './common';
 import { OrgAbout, OrgDepartments, OrgPeople, OrgVenues } from './org-panels';
 import { CategoryAbout, CategoryMembers, type CategoryView } from './category-panels';
 import { UserActivity, UserComments, UserIdentity, UserPapers } from './user-panels';
@@ -60,6 +60,7 @@ function Papers({ papers }: KindPanelProps) {
 
 const COMMON: Record<string, ComponentType<KindPanelProps>> = {
   sections: Sections,
+  references: References,
   links: Links,
   backlinks: Backlinks,
   categories: Categories,

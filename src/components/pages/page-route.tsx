@@ -18,6 +18,7 @@ import { userPageView } from '@/server/user-pages';
 import { pageFacts, pageSummaries, scopesOfPage } from '@/server/plugins/pages';
 import { toolPath } from '@/lib/page-tools';
 import { ownersOf } from '@/server/owners';
+import { referencesOf } from '@/server/references';
 import { buildPanels } from './common';
 import { PageActions } from './PageActions';
 import { UserByline } from './user-panels';
@@ -123,6 +124,11 @@ export async function KeyedPageRoute({ kind, segments }: { kind: KeyedKind; segm
     own: current?.facts ?? null,
     ownersHtml: current?.ownersHtml ?? null,
     communityHtml: current?.communityHtml ?? null,
+    references: await referencesOf(page.id, [
+      { markdown: user?.bio },
+      { html: current?.ownersHtml },
+      { html: current?.communityHtml },
+    ]),
     linksFrom: from,
     linksTo: to,
     owners,

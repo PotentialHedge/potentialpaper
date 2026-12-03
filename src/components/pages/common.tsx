@@ -18,6 +18,9 @@ import { toolPath } from '@/lib/page-tools';
 import { type PanelKind, slotPanels } from '@/lib/panels';
 import type { OwnersInfo } from '@/server/owners';
 import type { PageLink } from '@/server/page-links';
+import type { References } from '@/server/references';
+import { LinkPreviews } from '@/components/LinkPreviews';
+import { ReferenceList } from './ReferenceList';
 import { LinksBox } from './LinkLists';
 import { OwnClaimStatus } from './OwnClaimStatus';
 import { ForOwners } from './ForOwners';
@@ -40,6 +43,8 @@ export interface PageCommon {
   linksTo: PageLink[];
   /** Who owns it (`server/owners.ts`); `null` on a kind without owners. */
   owners: OwnersInfo | null;
+  /** The pages here what is written on it links to (`server/references.ts`). */
+  references: References;
 }
 
 /** Opens the Edit dialog (`EditDialog`), from anywhere on the page. */
@@ -274,6 +279,19 @@ function CommunityInvite({ kind, paperPath }: { kind: PageKind; paperPath: strin
         Start writing
       </a>
     </div>
+  );
+}
+
+/**
+ * The pages here what is written on the page links to, as a paper's References, near its end; and the previews of
+ * those links when hovered, which work on the whole page, so they are here even when the list is empty.
+ */
+export function References({ references }: PageCommon) {
+  return (
+    <>
+      <ReferenceList references={references.list} />
+      <LinkPreviews shortIds={references.shortIds} />
+    </>
   );
 }
 

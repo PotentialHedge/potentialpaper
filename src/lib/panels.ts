@@ -28,6 +28,7 @@ export const PAGE_PANELS = {
     { id: 'backlinks', slot: 'paper.aside', title: 'What links here' },
     { id: 'versions', slot: 'paper.body', title: 'Versions' },
     { id: 'submissions', slot: 'paper.body', title: 'Submissions and reviews' },
+    { id: 'references', slot: 'paper.body', title: 'References' },
     { id: 'discussion', slot: 'paper.body', title: 'Discussion' },
   ],
   venue: [
@@ -38,12 +39,14 @@ export const PAGE_PANELS = {
     { id: 'categories', slot: 'venue.aside', title: 'Categories' },
     { id: 'links', slot: 'venue.aside', title: 'Labeled links' },
     { id: 'backlinks', slot: 'venue.aside', title: 'What links here' },
+    { id: 'references', slot: 'venue.main', title: 'References' },
     { id: 'papers', slot: 'venue.tabs', title: 'Papers' },
   ],
   category: [
     { id: 'about', slot: 'category.main', title: 'About the category' },
     { id: 'sections', slot: 'category.main', title: 'Article' },
     { id: 'members', slot: 'category.main', title: 'Subcategories and pages' },
+    { id: 'references', slot: 'category.main', title: 'References' },
     { id: 'facts', slot: 'category.aside', title: 'Infobox rows' },
     { id: 'categories', slot: 'category.aside', title: 'Categories' },
     { id: 'links', slot: 'category.aside', title: 'Labeled links' },
@@ -53,6 +56,7 @@ export const PAGE_PANELS = {
     { id: 'about', slot: 'org.main', title: 'About the organisation' },
     { id: 'departments', slot: 'org.main', title: 'Departments and labs' },
     { id: 'sections', slot: 'org.main', title: 'Sections' },
+    { id: 'references', slot: 'org.main', title: 'References' },
     { id: 'facts', slot: 'org.aside', title: 'Infobox rows' },
     { id: 'people', slot: 'org.aside', title: 'People' },
     { id: 'venues', slot: 'org.aside', title: 'Venues' },
@@ -64,6 +68,7 @@ export const PAGE_PANELS = {
   user: [
     { id: 'identity', slot: 'user.main', title: 'Bio' },
     { id: 'papers', slot: 'user.main', title: 'Papers they authored' },
+    { id: 'references', slot: 'user.main', title: 'References' },
     { id: 'backlinks', slot: 'user.aside', title: 'What links here' },
     { id: 'activity', slot: 'user.tabs', title: 'Activity' },
     { id: 'comments', slot: 'user.tabs', title: 'Comments' },

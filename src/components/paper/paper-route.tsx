@@ -26,6 +26,7 @@ import { pageHasSignals } from '@/server/signals';
 import { formatIdentifier, pagePath } from '@/lib/kinds';
 import { toolPath } from '@/lib/page-tools';
 import { ownersOf } from '@/server/owners';
+import { referencesOf } from '@/server/references';
 import { scopesOfPage, submissionsHaveScores } from '@/server/plugins/pages';
 import { siteUrl } from '@/server/site';
 import { badgeMarkdown, badgeUrl, previewMetadata, previewOfPage, shortIdOf, shortUrl } from '@/server/share';
@@ -157,6 +158,17 @@ export async function PaperRoute({ scheme, segments }: { scheme: PaperScheme; se
     name: paper.title,
     ownersHtml: current?.authorHtml ?? null,
     communityHtml: current?.communityHtml ?? null,
+    // In page order: the abstract, the sections, then what the venues published.
+    references: await referencesOf(paper.id, [
+      { markdown: paper.abstract },
+      { html: current?.authorHtml },
+      { html: current?.communityHtml },
+      ...submissions.flatMap((s) =>
+        s.notes.flatMap((note) =>
+          Object.values(note.content).flatMap((value) => (typeof value === 'string' ? [{ markdown: value }] : [])),
+        ),
+      ),
+    ]),
     linksFrom,
     linksTo,
     owners,
