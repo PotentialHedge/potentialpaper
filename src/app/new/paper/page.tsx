@@ -3,10 +3,10 @@ import { listedVenue, venueLine } from '@/lib/paper-file';
 import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { AbstractText } from '@/components/AbstractText';
+import { ClampedText } from '@/components/ClampedText';
 import { PageHeader } from '@/components/pages/PageView';
 import { ui } from '@/components/ui';
 import { paperIdFromText, paperPath, shortPath, type PaperId } from '@/lib/paper-ids';
-import { authHref } from '@/lib/return-to';
 import { viewerFromHeaders } from '@/server/auth';
 import { describePaper } from '@/server/papers';
 import { similarPapers } from '@/server/search';
@@ -38,7 +38,6 @@ export default async function NewPaperPage({ searchParams }: Props) {
   const text = one(query.id) ?? '';
   const id = paperIdFromText(text);
   if (!id) notFound();
-  const here = `/new/paper?${new URLSearchParams({ id: text })}`;
   const found = await describePaper(id);
   const problem = one(query.problem);
   if (found.status === 'found') {
@@ -83,27 +82,16 @@ export default async function NewPaperPage({ searchParams }: Props) {
         </p>
         {year && <p className="mt-2.5 text-center text-xs text-faint">{year}</p>}
       </PageHeader>
-      {paper.abstract && <AbstractText text={paper.abstract} className="mt-8 line-clamp-6" />}
+      {paper.abstract && (
+        <ClampedText className="mt-8">
+          <AbstractText text={paper.abstract} />
+        </ClampedText>
+      )}
 
       {similar.length > 0 && (
         <section className="mt-10">
           <h2 className={ui.backHeading}>Or is it a version of one of these?</h2>
-          {!viewer && (
-            <p className={`${ui.fine} font-sans`}>
-              <a
-                href={authHref('/signin', here)}
-                className="text-accent"
-                data-umami-event="signin_prompt_clicked"
-                data-umami-event-target="add_version"
-                data-seen-event="signin_prompt_shown"
-                data-seen-target="add_version"
-              >
-                Sign in
-              </a>{' '}
-              to add it to one.
-            </p>
-          )}
-          <ul className="mt-2">
+          <ul>
             {similar.map((s) => (
               <li
                 key={s.shortId}
@@ -117,15 +105,20 @@ export default async function NewPaperPage({ searchParams }: Props) {
                     {[authorLine(s.authors), venueLine(s.venue, s.year)].filter(Boolean).join(' · ')}
                   </span>
                 </span>
-                {viewer && (
-                  <form action="/new/paper/version" method="post" className="shrink-0">
-                    <input type="hidden" name="id" value={`${id.scheme}:${id.value}`} />
-                    <input type="hidden" name="into" value={s.shortId} />
-                    <button type="submit" className={`${ui.linkBtn} font-sans text-xs`}>
-                      Add as a version
-                    </button>
-                  </form>
-                )}
+                {/* Signed out, the post leads to sign-in and back here (`./version`). */}
+                <form action="/new/paper/version" method="post" className="shrink-0">
+                  <input type="hidden" name="id" value={`${id.scheme}:${id.value}`} />
+                  <input type="hidden" name="into" value={s.shortId} />
+                  <button
+                    type="submit"
+                    className={`${ui.linkBtn} font-sans text-xs`}
+                    {...(viewer
+                      ? {}
+                      : { 'data-umami-event': 'signin_prompt_clicked', 'data-umami-event-target': 'add_version' })}
+                  >
+                    Add as a version
+                  </button>
+                </form>
               </li>
             ))}
           </ul>
