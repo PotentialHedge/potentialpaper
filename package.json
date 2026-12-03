@@ -44,6 +44,7 @@
     "pages:protect": "tsx scripts/protect-page.ts",
     "identity:keys": "tsx scripts/identity-keys.ts",
     "claims:decide": "tsx scripts/decide-claim.ts",
+    "versions:decide": "tsx scripts/decide-version.ts",
     "venues:sync": "tsx scripts/sync-venue-pages.ts",
     "orgs:sync": "tsx scripts/sync-org-pages.ts",
     "institutions:build": "NODE_OPTIONS=--max-old-space-size=4096 tsx scripts/build-institution-domains.ts",

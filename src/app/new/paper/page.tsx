@@ -8,8 +8,9 @@ import { PageHeader } from '@/components/pages/PageView';
 import { ui } from '@/components/ui';
 import { paperIdFromText, paperPath, shortPath, type PaperId } from '@/lib/paper-ids';
 import { viewerFromHeaders } from '@/server/auth';
-import { describePaper } from '@/server/papers';
-import { similarPapers } from '@/server/search';
+import { describePaper, lookupPaper } from '@/server/papers';
+import { similarPapers, type SimilarPaper } from '@/server/search';
+import { autoMerge, autoMergeTarget } from '@/server/version-requests';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +30,28 @@ function authorLine(names: readonly string[]): string {
 }
 
 /**
+ * Adds the paper `id` as a version of the one suggestion it is surely another version of (`autoMergeTarget`), if
+ * exactly one is: makes its page and merges it in. The short id merged into, or `null`.
+ */
+async function mergeIfSurelySame(
+  id: PaperId,
+  paper: { title: string; abstract: string | null; authors: string[] },
+  similar: readonly SimilarPaper[],
+): Promise<number | null> {
+  if (similar.length === 0) return null;
+  const target = await autoMergeTarget(
+    { title: paper.title, abstract: paper.abstract, authors: paper.authors },
+    similar.map((s) => s.id),
+  );
+  if (!target) return null;
+  const found = await lookupPaper(id);
+  if (found.status !== 'found' || found.paper.id === target.paperId) return null;
+  const identifier = `${id.scheme}:${id.value}`;
+  const done = await autoMerge({ duplicateId: found.paper.id, survivorId: target.paperId, identifier, ...target });
+  return done ? (similar.find((s) => s.id === target.paperId)?.shortId ?? null) : null;
+}
+
+/**
  * A paper new to us, as a search for its identifier finds it (`app/page.tsx`): what its source says of it, to add
  * its page, and the papers here with titles like it, which it may be another version of. Adding it to one of those
  * (`./version`) merges it in, so its identifier leads there.
@@ -40,7 +63,23 @@ export default async function NewPaperPage({ searchParams }: Props) {
   if (!id) notFound();
   const found = await describePaper(id);
   const problem = one(query.problem);
+  const waiting = one(query.waiting);
   if (found.status === 'found') {
+    if (waiting && /^\d{1,9}$/.test(waiting)) {
+      // "Add as a version" the same-paper check wasn't sure of: an admin decides (`./version`).
+      return (
+        <main className={ui.page}>
+          <PageHeader title={found.paper.title} />
+          <p className="mt-6 text-center">
+            Thanks. We&apos;ll check that it is a version of <a href={shortPath(Number(waiting))}>that paper</a> and add
+            it.
+          </p>
+          <p className="mt-2 text-center font-sans text-sm">
+            Until then it has a page of its own: <a href={paperPath(id)}>open it</a>.
+          </p>
+        </main>
+      );
+    }
     if (!problem) redirect(paperPath(id));
     // "Add as a version" added its page but could not merge it (`./version`).
     return (
@@ -70,6 +109,9 @@ export default async function NewPaperPage({ searchParams }: Props) {
   const { paper } = found;
   const { year } = listedVenue(paper.versions);
   const [similar, viewer] = await Promise.all([similarPapers(paper.title), viewerFromHeaders(await headers())]);
+  // One of them surely the same paper, and only one: add it as a version of that one without asking.
+  const merged = problem ? null : await mergeIfSurelySame(id, paper, similar);
+  if (merged !== null) redirect(shortPath(merged));
   return (
     <main className={ui.page}>
       <PageHeader eyebrow={`${named(id)} isn't here yet`} title={paper.title}>

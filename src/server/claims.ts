@@ -25,8 +25,9 @@ import { authorsForEmails } from './pdfs/authors';
  * in their own words. It is decided by one of the design's routes, recorded in `method`:
  *
  * - **`email`, automatic:** one of the account's confirmed addresses (an affiliation, or the sign-up address)
- *   is among the emails on the first page of the paper's current PDF (`pdf_documents.emails`, from
- *   `server/pdfs/ingest.ts`). When the page also says unambiguously which printed author the address is
+ *   is among the emails on the first page of any of the paper's PDFs, one per version (`PAPER_PDFS`,
+ *   `pdf_documents.emails`, from `server/pdfs/ingest.ts`): an author printed only on the preprint, or only on
+ *   the final version, can claim it. When the page also says unambiguously which printed author the address is
  *   (`server/pdfs/authors.ts`), the account is made that author with no claim at all; otherwise it
  *   claims, picking the author, and is confirmed at once. `claimByEmail` does both, when an account is
  *   created, when it confirms an address, and when ingest reads a PDF. An automatic author can take it
@@ -123,17 +124,34 @@ export async function confirmedAddresses(accountId: string, database: Database =
 }
 
 /**
+ * Every PDF of each paper, one per version that has one, as `(page_id, sha256)`: not only the newest, which is
+ * the one the page shows (`page_current.pdf`). Join it on `page_id`. **Private** as the emails it leads to are.
+ */
+export const PAPER_PDFS = sql`
+  select c.page_id, lk.sha256
+    from page_current c
+    cross join lateral jsonb_array_elements(
+      case jsonb_typeof(c.versions) when 'array' then c.versions else '[]'::jsonb end
+    ) v
+    join pdf_links lk on lk.url = v -> 'pdf' ->> 'url'
+   where lk.sha256 is not null
+`;
+
+/** Whether the version list `versions` (a `page_current.versions`) links the PDF at `url`, by its GIN index. */
+export const linksPdf = (versions: SQL, url: SQL): SQL =>
+  sql`${versions} @> jsonb_build_array(jsonb_build_object('pdf', jsonb_build_object('url', ${url})))`;
+
+/**
  * Each pair of an account and a paper, among those `where` selects, with a confirmed address of the
- * account printed on the first page of the paper's current PDF: the address and the PDF. `where` sees
+ * account printed on the first page of one of the paper's PDFs: the address and the PDF. `where` sees
  * `ac.account_id`, `ac.paper_id` and `d.sha256`, through the `pairs` it is given.
  */
 function addressMatches(pairs: SQL, where: SQL = sql`true`): SQL {
   return sql`
     select distinct on (ac.account_id, ac.paper_id) ac.account_id, ac.paper_id, m.email, d.sha256
     from (${pairs}) ac
-    join page_current c on c.page_id = ac.paper_id
-    join pdf_links lk on lk.url = c.pdf ->> 'url'
-    join pdf_documents d on d.sha256 = lk.sha256
+    join (${PAPER_PDFS}) pp on pp.page_id = ac.paper_id
+    join pdf_documents d on d.sha256 = pp.sha256
     cross join lateral (
       select o.email from (${CONFIRMED_ADDRESSES}) o
        where o.account_id = ac.account_id and o.email = any(d.emails)
@@ -156,8 +174,8 @@ async function emailEvidence(
 }
 
 /**
- * Which of the account's **own** confirmed addresses are printed on the paper's first page, for the claim
- * page to tell them that claiming will be confirmed at once. Never any other address on the PDF.
+ * Which of the account's **own** confirmed addresses are printed on the first page of one of the paper's PDFs,
+ * for the claim page to tell them that claiming will be confirmed at once. Never any other address on them.
  */
 export async function ownAddressesOnPaper(
   paperId: string,
@@ -166,10 +184,11 @@ export async function ownAddressesOnPaper(
 ): Promise<{ onPaper: string[]; hasPdfEmails: boolean; own: string[] }> {
   const { rows } = await database.execute<{ email: string; on_paper: boolean; has_pdf_emails: boolean }>(sql`
     with pdf as (
-      select d.emails from page_current c
-        join pdf_links lk on lk.url = c.pdf ->> 'url'
-        join pdf_documents d on d.sha256 = lk.sha256
-       where c.page_id = ${paperId}
+      select coalesce(array_agg(distinct e.email), '{}') as emails
+        from (${PAPER_PDFS}) pp
+        join pdf_documents d on d.sha256 = pp.sha256
+        cross join lateral unnest(d.emails) e(email)
+       where pp.page_id = ${paperId}
     ), own as (
       select o.email from (${CONFIRMED_ADDRESSES}) o where o.account_id = ${accountId}
     )
@@ -268,8 +287,8 @@ export async function requestClaim(
 }
 
 /**
- * Confirms each pending claim, among those selected, whose account has a confirmed address on the paper's
- * first page: after an account confirms an address (`accountId`), or ingest finds new emails on a PDF
+ * Confirms each pending claim, among those selected, whose account has a confirmed address on the first page of
+ * one of the paper's PDFs: after an account confirms an address (`accountId`), or ingest finds new emails on a PDF
  * (`sha256`). A claim whose author someone else is already confirmed as stays pending, for an admin.
  * Returns how many it confirmed.
  */
@@ -346,7 +365,7 @@ export async function claimByEmail(
     join accounts a on a.id = own.account_id and a.verified_at is not null and not a.is_bot
     join pdf_documents d on own.email = any(d.emails)
     join pdf_links lk on lk.sha256 = d.sha256
-    join page_current c on c.pdf ->> 'url' = lk.url
+    join page_current c on ${linksPdf(sql`c.versions`, sql`lk.url`)}
     join papers p on p.id = c.page_id
     where ${sql.join(filters, sql` and `)}
       and not exists (select from author_claims ac where ac.paper_id = c.page_id and ac.account_id = a.id)

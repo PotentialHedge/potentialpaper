@@ -631,6 +631,7 @@ export function topVenues(limit = 8, database: Database = getDb()): Promise<stri
 
 /** A paper whose title is like another's, as the "Add it?" page lists them (`app/new/paper`). */
 export interface SimilarPaper {
+  id: string;
   shortId: number;
   title: string;
   authors: string[];
@@ -646,7 +647,7 @@ export async function similarPapers(title: string, limit = 5, database: Database
   const text = title.replace(/\s+/g, ' ').trim().slice(0, 300);
   if (text.length < 3) return [];
   const { rows } = await database.execute<SimilarPaper & Record<string, unknown>>(sql`
-    select pg.short_id as "shortId", p.title, p.authors, p.venue, p.year
+    select p.id, pg.short_id as "shortId", p.title, p.authors, p.venue, p.year
       from papers p
       join pages pg on pg.id = p.id
      where p.merged_into is null

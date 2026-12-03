@@ -11,6 +11,8 @@ import {
   submissions,
   venues,
 } from '@/db/schema';
+import { mailClaimConfirmed, paperAddresses } from '@/server/claim-requests';
+import { decideClaim } from '@/server/claims';
 import { commitPage } from '@/server/pages/commit';
 import { savePaper } from '@/server/papers';
 import { linkedAuthors } from '@/server/user-pages';
@@ -34,7 +36,11 @@ async function paper(emails: string[] = [], firstPageRaw = ''): Promise<string> 
   await commitPage(paperId, null, actor, [{ path: 'community/10-notes.md', content: '# Notes\n\nHi.\n' }], 'Notes');
   const sha256 = 'a'.repeat(64);
   const url = 'https://example.org/a.pdf';
-  await getDb().update(pageCurrent).set({ pdf: { url } }).where(eq(pageCurrent.pageId, paperId));
+  // As a page has it: the newest version's PDF is the page's (`paperPdfOf`).
+  const versions = [
+    { id: 'v_newest01', label: 'arXiv v2', kind: 'preprint' as const, date: '2017-12-06', pdf: { url } },
+  ];
+  await getDb().update(pageCurrent).set({ pdf: { url }, versions }).where(eq(pageCurrent.pageId, paperId));
   await getDb().insert(pdfDocuments).values({ sha256, url, emails, firstPageRaw });
   await getDb().insert(pdfLinks).values({ url, sha256 });
   return paperId;
@@ -130,6 +136,48 @@ describe('asking co-authors', () => {
       body: { paper: PAPER, claim: claim.id },
     });
     expect(late.status).toBe(404);
+  });
+
+  it("counts an address on any version's PDF, not only the newest", async () => {
+    const paperId = await paper([], 'Attention Is All You Need\n');
+    const url = 'https://example.org/v1.pdf';
+    await getDb()
+      .insert(pdfDocuments)
+      .values({
+        sha256: 'b'.repeat(64),
+        url,
+        emails: ['ashish@ethz.ch'],
+        firstPageRaw: 'Ashish Vaswani\nashish@ethz.ch\n',
+      });
+    await getDb()
+      .insert(pdfLinks)
+      .values({ url, sha256: 'b'.repeat(64) });
+    const [current] = await getDb().select().from(pageCurrent).where(eq(pageCurrent.pageId, paperId));
+    const older = { id: 'v_older001', label: 'arXiv v1', kind: 'preprint' as const, date: '2017-06-12', pdf: { url } };
+    await getDb()
+      .update(pageCurrent)
+      .set({ versions: [older, ...(current.versions ?? [])] })
+      .where(eq(pageCurrent.pageId, paperId));
+
+    // Printed only on v1's first page: signing up with it makes them that author.
+    const ashish = await accountOf('ashish@ethz.ch');
+    expect((await claimOf(paperId, ashish.id))?.status).toBe('confirmed');
+    expect((await paperAddresses(paperId)).emails).toEqual(['ashish@ethz.ch']);
+  });
+
+  it('mails the claimant when an admin confirms their claim, and not before', async () => {
+    const paperId = await paper();
+    const niki = await accountOf('niki@ethz.ch');
+    await api('POST', '/claims', { cookie: niki.cookie, body: { paper: PAPER, authorIndex: 2 } });
+    const claim = await claimOf(paperId, niki.id);
+    expect(claim.status).toBe('pending');
+    expect(await mailClaimConfirmed(claim.id)).toBe(false);
+
+    await decideClaim(claim.id, 'confirmed', null);
+    expect(await mailClaimConfirmed(claim.id)).toBe(true);
+    const mail = lastMailTo('niki@ethz.ch');
+    expect(mail?.subject).toBe('You are confirmed as an author of “Attention Is All You Need”');
+    expect(mail?.text).toContain('Niki Parmar');
   });
 
   it('waits when no co-author is here, and asks the first one to join', async () => {

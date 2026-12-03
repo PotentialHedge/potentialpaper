@@ -55,6 +55,31 @@ export function claimRequestMail(m: {
   });
 }
 
+/** To the claimant: an admin confirmed the claim they made (`decideClaim`, from `npm run claims:decide`). */
+export function claimConfirmedMail(m: {
+  authorName: string;
+  title: string;
+  url: string;
+  papersUrl: string;
+}): RenderedMail {
+  const lead = `You are now confirmed as ${m.authorName}, an author of`;
+  return renderMail({
+    siteUrl: new URL(m.url).origin,
+    subject: `You are confirmed as an author of “${short(m.title)}”`,
+    title: 'Claim confirmed',
+    byline: m.title,
+    blocks: [
+      { kind: 'p', text: `${lead} this paper.`, plain: `${lead}\n\n  ${m.title}` },
+      {
+        kind: 'p',
+        text: 'You can write its author section, choose its picture and links, and you follow it, so you hear of edits and comments.',
+      },
+      { kind: 'link', label: 'Open the paper', url: m.url, plain: `Open the paper: ${m.url}` },
+    ],
+    notes: [`If you aren't this author, step down on My papers: ${m.papersUrl}`],
+  });
+}
+
 /** To the claimant: a co-author said they are not that author. (A confirmation sends `renderCoAuthorMail`.) */
 export function claimDeniedMail(m: { authorName: string; title: string; url: string }): RenderedMail {
   return renderMail({
