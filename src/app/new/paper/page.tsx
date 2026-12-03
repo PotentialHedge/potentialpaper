@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { listedVenue, venueLine } from '@/lib/paper-file';
 import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
+import { AbstractText } from '@/components/AbstractText';
+import { PageHeader } from '@/components/pages/PageView';
 import { ui } from '@/components/ui';
 import { paperIdFromText, paperPath, shortPath, type PaperId } from '@/lib/paper-ids';
 import { authHref } from '@/lib/return-to';
@@ -44,9 +46,9 @@ export default async function NewPaperPage({ searchParams }: Props) {
     // "Add as a version" added its page but could not merge it (`./version`).
     return (
       <main className={ui.page}>
-        <h1 className="mt-6 text-[26px] leading-tight font-normal">{found.paper.title}</h1>
-        <p className={ui.note(false)}>It could not be added as a version: {problem}</p>
-        <p className="mt-2 font-sans text-sm">
+        <PageHeader title={found.paper.title} />
+        <p className={`${ui.note(false)} text-center`}>It could not be added as a version: {problem}</p>
+        <p className="mt-2 text-center font-sans text-sm">
           It has a page of its own now: <a href={paperPath(id)}>open it</a>.
         </p>
       </main>
@@ -56,8 +58,8 @@ export default async function NewPaperPage({ searchParams }: Props) {
   if (found.status !== 'described') {
     return (
       <main className={ui.page}>
-        <h1 className="mt-6 text-[26px] leading-tight font-normal">{named(id)}</h1>
-        <p className={ui.empty}>
+        <PageHeader title={named(id)} />
+        <p className={`${ui.empty} text-center`}>
           {found.status === 'missing'
             ? `There is no paper ${named(id)}.`
             : `${id.scheme === 'arxiv' ? 'arXiv' : 'Its source'} isn't answering just now. Try again in a minute.`}
@@ -71,24 +73,37 @@ export default async function NewPaperPage({ searchParams }: Props) {
   const [similar, viewer] = await Promise.all([similarPapers(paper.title), viewerFromHeaders(await headers())]);
   return (
     <main className={ui.page}>
-      <p className={`${ui.fine} mt-6 font-sans`}>{named(id)} isn&apos;t here yet</p>
-      <h1 className="mt-1 text-[26px] leading-tight font-normal">{paper.title}</h1>
-      <p className="mt-1 font-sans text-sm text-muted">
-        {authorLine(paper.authors)}
-        {year ? ` · ${year}` : ''}
-      </p>
-      {paper.abstract && (
-        <p className="mt-3 line-clamp-4 max-w-[760px] text-[14px] leading-snug text-subtle">{paper.abstract}</p>
-      )}
-      <a href={paperPath(id)} className={`${ui.btn({ inline: true, flush: true })} mt-4`}>
-        Add its page
-      </a>
-      {problem && <p className={ui.note(false)}>{problem}</p>}
+      <PageHeader eyebrow={`${named(id)} isn't here yet`} title={paper.title}>
+        <p className="mt-4 text-center">
+          {paper.authors.length > 0 ? (
+            authorLine(paper.authors)
+          ) : (
+            <span className="text-muted italic">Anonymous authors</span>
+          )}
+        </p>
+        {year && <p className="mt-2.5 text-center text-xs text-faint">{year}</p>}
+      </PageHeader>
+      {paper.abstract && <AbstractText text={paper.abstract} className="mt-8 line-clamp-6" />}
 
       {similar.length > 0 && (
-        <section className="mt-10 max-w-[760px]">
-          <h2 className={ui.sectionHeading}>Or is it a version of one of these?</h2>
-          <ul>
+        <section className="mt-10">
+          <h2 className={ui.backHeading}>Or is it a version of one of these?</h2>
+          {!viewer && (
+            <p className={`${ui.fine} font-sans`}>
+              <a
+                href={authHref('/signin', here)}
+                className="text-accent"
+                data-umami-event="signin_prompt_clicked"
+                data-umami-event-target="add_version"
+                data-seen-event="signin_prompt_shown"
+                data-seen-target="add_version"
+              >
+                Sign in
+              </a>{' '}
+              to add it to one.
+            </p>
+          )}
+          <ul className="mt-2">
             {similar.map((s) => (
               <li
                 key={s.shortId}
@@ -102,7 +117,7 @@ export default async function NewPaperPage({ searchParams }: Props) {
                     {[authorLine(s.authors), venueLine(s.venue, s.year)].filter(Boolean).join(' · ')}
                   </span>
                 </span>
-                {viewer ? (
+                {viewer && (
                   <form action="/new/paper/version" method="post" className="shrink-0">
                     <input type="hidden" name="id" value={`${id.scheme}:${id.value}`} />
                     <input type="hidden" name="into" value={s.shortId} />
@@ -110,23 +125,18 @@ export default async function NewPaperPage({ searchParams }: Props) {
                       Add as a version
                     </button>
                   </form>
-                ) : (
-                  <a
-                    href={authHref('/signin', here)}
-                    className="shrink-0 font-sans text-xs"
-                    data-umami-event="signin_prompt_clicked"
-                    data-umami-event-target="add_version"
-                    data-seen-event="signin_prompt_shown"
-                    data-seen-target="add_version"
-                  >
-                    Sign in to add as a version
-                  </a>
                 )}
               </li>
             ))}
           </ul>
         </section>
       )}
+      <p className="mt-8 text-center">
+        <a href={paperPath(id)} className={ui.btn({ inline: true, flush: true })}>
+          {similar.length > 0 ? 'None of these: add its page' : 'Add its page'}
+        </a>
+      </p>
+      {problem && <p className={`${ui.note(false)} text-center`}>{problem}</p>}
     </main>
   );
 }
