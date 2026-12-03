@@ -3,7 +3,7 @@ import { ListLink } from '@/components/ListLink';
 import { Announcements } from '@/components/Announcements';
 import { Collapsible } from '@/components/Collapsible';
 import type { TutorialExample } from '@/components/GettingStarted';
-import { HomeNextStep } from '@/components/HomeNextStep';
+import { HomeAgentBox, HomeGettingStarted } from '@/components/HomeNextStep';
 import { InstitutionStrip } from '@/components/InstitutionStrip';
 import { redirect } from 'next/navigation';
 import { FilterIcon, MoreIcon } from '@/components/icons';
@@ -206,6 +206,7 @@ export default async function Home({
         <h1 className="mt-2 mb-3 text-[30px] leading-snug font-normal narrow:text-2xl">{TITLE}</h1>
         {!q && (
           <div className="mx-auto mt-5 max-w-[min(680px,85%)] text-[14px] leading-[1.55]">
+            <HomeGettingStarted example={tutorialExample(all.hits)} host={new URL(siteUrl()).host} />
             <h2 className={`${ui.boxHeading} text-center`}>Abstract</h2>
             <p className="text-justify hyphens-auto">
               potential<span className="text-accent">paper</span> is a wiki for papers: each one gets a public page,
@@ -223,7 +224,7 @@ export default async function Home({
               </a>{' '}
               on X.
             </p>
-            <HomeNextStep example={tutorialExample(all.hits)} host={new URL(siteUrl()).host} />
+            <HomeAgentBox />
           </div>
         )}
         <InstitutionStrip names={institutions.names} paths={institutions.paths} />

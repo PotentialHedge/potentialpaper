@@ -14,26 +14,50 @@ import { ui } from './ui';
 
 type Seen = { profileComplete: boolean; hasAgent: boolean } | null;
 
-/**
- * The home page's next steps for the viewer, learned after load since the page is the same HTML for everyone
- * (DESIGN.md §2): getting started (a sheet, `GettingStartedSheet`) until their profile is done, and, signed in, a box
- * asking them to onboard their agent (`OnboardAgentSheet`) until an agent holds a token for them, as theproofnetwork's
- * home page does. The box's wording is an A/B test (`lib/agent-reminder.ts`).
- */
-export function HomeNextStep({ example, host }: { example?: TutorialExample; host: string }) {
-  const [seen, setSeen] = useState<Seen | undefined>(undefined);
-  const [arm, setArm] = useState<AgentReminderArm>();
+// One request for both of the home page's next steps, which mount together; dropped once answered, so a later visit asks again.
+let pending: Promise<Seen> | null = null;
+function fetchViewer(): Promise<Seen> {
+  pending ??= fetch('/api/v1/viewer', { cache: 'no-store' })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((body) => (body?.viewer ?? null) as Seen)
+    .catch(() => null)
+    .finally(() => {
+      pending = null;
+    });
+  return pending;
+}
 
+/** The viewer, learned after load since the home page is the same HTML for everyone (DESIGN.md §2); undefined until known. */
+function useViewer(): Seen | undefined {
+  const [seen, setSeen] = useState<Seen | undefined>(undefined);
   useEffect(() => {
     let current = true;
-    fetch('/api/v1/viewer', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body) => current && setSeen(body?.viewer ?? null))
-      .catch(() => current && setSeen(null));
+    fetchViewer().then((v) => current && setSeen(v));
     return () => {
       current = false;
     };
   }, []);
+  return seen;
+}
+
+/** Getting started (a sheet, `GettingStartedSheet`), above the abstract until the viewer's profile is done or an agent holds a token for them. */
+export function HomeGettingStarted({ example, host }: { example?: TutorialExample; host: string }) {
+  const seen = useViewer();
+  if (seen === undefined || seen?.hasAgent || seen?.profileComplete) return null;
+  return (
+    <div className="mb-5 flex justify-center font-sans">
+      <GettingStartedSheet example={example} host={host} signedIn={seen !== null} />
+    </div>
+  );
+}
+
+/**
+ * Below the abstract, signed in, a box asking the viewer to onboard their agent (`OnboardAgentSheet`) until an agent
+ * holds a token for them, as theproofnetwork's home page does. The box's wording is an A/B test (`lib/agent-reminder.ts`).
+ */
+export function HomeAgentBox() {
+  const seen = useViewer();
+  const [arm, setArm] = useState<AgentReminderArm>();
 
   useEffect(() => {
     if (!seen) return;
@@ -48,23 +72,16 @@ export function HomeNextStep({ example, host }: { example?: TutorialExample; hos
     track('agent_reminder_shown', { variant: chosen });
   }, [seen]);
 
-  if (seen === undefined || seen?.hasAgent) return null;
+  // Not on a phone, where no agent runs.
+  if (!seen || seen.hasAgent || !arm) return null;
   return (
-    <div className="mt-5 font-sans">
-      {!seen?.profileComplete && (
-        <div className="flex justify-center">
-          <GettingStartedSheet example={example} host={host} signedIn={seen !== null} />
-        </div>
-      )}
-      {/* Not on a phone, where no agent runs. */}
-      {seen && arm && (
-        <div className={`${ui.box} mt-3 flex flex-wrap items-center justify-between gap-3 text-left narrow:hidden`}>
-          <h2 className="font-serif text-[17px] leading-snug font-normal text-ink">
-            Let your agent {AGENT_REMINDER_ARMS[arm]}
-          </h2>
-          <OnboardAgentSheet variant={arm} />
-        </div>
-      )}
+    <div
+      className={`${ui.box} mt-5 flex flex-wrap items-center justify-between gap-3 text-left font-sans narrow:hidden`}
+    >
+      <h2 className="font-serif text-[17px] leading-snug font-normal text-ink">
+        Let your agent {AGENT_REMINDER_ARMS[arm]}
+      </h2>
+      <OnboardAgentSheet variant={arm} />
     </div>
   );
 }

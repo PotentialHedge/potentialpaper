@@ -167,7 +167,7 @@ export function GettingStartedSheet({
 }
 
 /**
- * The home page's "Onboard your agent" button (`HomeNextStep`): the tour's agent screen (`agentPromptStep`) on
+ * The home page's "Onboard your agent" button (`HomeAgentBox`): the tour's agent screen (`agentPromptStep`) on
  * its own, in the same modal or bottom sheet, whose button copies the prompt.
  */
 export function OnboardAgentSheet({ variant }: { variant?: string }) {
