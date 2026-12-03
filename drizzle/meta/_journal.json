@@ -470,6 +470,13 @@
       "when": 1796316086810,
       "tag": "0066_announcement_format",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796339905508,
+      "tag": "0067_version_requests",
+      "breakpoints": true
     }
   ]
 }

@@ -2,9 +2,17 @@ import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { getDb, type Database } from '@/db';
 import { user } from '@/db/auth-schema';
 import { accounts, authorClaims, papers, type Account } from '@/db/schema';
-import { claimDeniedMail, claimRequestMail } from '@/lib/claim-mails';
+import { claimConfirmedMail, claimDeniedMail, claimRequestMail } from '@/lib/claim-mails';
 import { ApiError } from './api/errors';
-import { claimRoles, confirmedAddresses, CONFIRMED_ADDRESSES, requestClaim, type OwnClaim } from './claims';
+import {
+  claimRoles,
+  confirmedAddresses,
+  CONFIRMED_ADDRESSES,
+  linksPdf,
+  PAPER_PDFS,
+  requestClaim,
+  type OwnClaim,
+} from './claims';
 import { sendMail } from './mail';
 import { summaries, type PaperSummary } from './my-papers';
 import { authorsForEmails } from './pdfs/authors';
@@ -20,25 +28,30 @@ import { UNDER_REVIEW } from './under-review';
  */
 
 /**
- * The addresses printed on the paper's current PDF, and which printed author each belongs to where that is clear
- * (`pdfs/authors.ts`). They are on a public PDF, so they are shown to someone claiming the paper.
+ * The addresses printed on the paper's PDFs, every version's (`PAPER_PDFS`), and which printed author each belongs
+ * to where that is clear (`pdfs/authors.ts`). They are on public PDFs, so they are shown to someone claiming it.
  */
 export async function paperAddresses(
   paperId: string,
   database: Database = getDb(),
 ): Promise<{ emails: string[]; authorOf: Record<string, number> }> {
   const { rows } = await database.execute<{ emails: string[]; first_page_raw: string | null; authors: string[] }>(sql`
-    select d.emails, d.first_page_raw, p.authors
-      from page_current c
-      join pdf_links lk on lk.url = c.pdf ->> 'url'
-      join pdf_documents d on d.sha256 = lk.sha256
-      join papers p on p.id = c.page_id
-     where c.page_id = ${paperId}
+    select distinct on (d.sha256) d.emails, d.first_page_raw, p.authors
+      from (${PAPER_PDFS}) pp
+      join pdf_documents d on d.sha256 = pp.sha256
+      join papers p on p.id = pp.page_id
+     where pp.page_id = ${paperId}
+     order by d.sha256
   `);
-  const row = rows[0];
-  if (!row) return { emails: [], authorOf: {} };
-  const authorOf = Object.fromEntries(authorsForEmails(row.emails, row.authors, row.first_page_raw ?? ''));
-  return { emails: row.emails, authorOf };
+  const emails = new Set<string>();
+  const authorOf: Record<string, number> = {};
+  for (const row of rows) {
+    for (const email of row.emails) emails.add(email);
+    for (const [email, index] of authorsForEmails(row.emails, row.authors, row.first_page_raw ?? '')) {
+      authorOf[email] ??= index;
+    }
+  }
+  return { emails: [...emails].sort(), authorOf };
 }
 
 /** Asks per account: 10, refilling over a day. Each one mails every confirmed co-author. */
@@ -179,6 +192,40 @@ export async function denyClaim(
   }).catch((err) => console.error('claim-denied mail failed', err));
 }
 
+/**
+ * Tells the claimant an admin confirmed their claim (`npm run claims:decide -- --confirm`), if their address is
+ * confirmed. Returns whether it was sent.
+ */
+export async function mailClaimConfirmed(claimId: string, database: Database = getDb()): Promise<boolean> {
+  const [claim] = await database
+    .select({ email: user.email, authorName: authorClaims.authorName, paperId: authorClaims.paperId })
+    .from(authorClaims)
+    .innerJoin(accounts, eq(accounts.id, authorClaims.accountId))
+    .innerJoin(user, eq(user.id, accounts.userId))
+    .where(
+      and(
+        eq(authorClaims.id, claimId),
+        eq(authorClaims.status, 'confirmed'),
+        eq(user.emailVerified, true),
+        eq(accounts.isBot, false),
+      ),
+    );
+  if (!claim) return false;
+  const [summary] = (await summaries([claim.paperId], database)).values();
+  if (!summary) return false;
+  const base = siteUrl();
+  await sendMail({
+    to: claim.email,
+    ...claimConfirmedMail({
+      authorName: claim.authorName,
+      title: summary.title,
+      url: `${base}${summary.path}`,
+      papersUrl: `${base}/papers`,
+    }),
+  });
+  return true;
+}
+
 /** The names the account is, or asked to be, an author under, as printed. **Private** to the account. */
 export async function claimedNames(accountId: string, database: Database = getDb()): Promise<string[]> {
   const rows = await database
@@ -225,9 +272,9 @@ export async function claimSuggestions(
   const candidates = query
     ? sql`select p.id from papers p where p.merged_into is null and ${textMatch} limit 500`
     : sql`
-        select c.page_id as id from page_current c
-          join pdf_links lk on lk.url = c.pdf ->> 'url'
-          join pdf_documents d on d.sha256 = lk.sha256
+        select c.page_id as id from pdf_documents d
+          join pdf_links lk on lk.sha256 = d.sha256
+          join page_current c on ${linksPdf(sql`c.versions`, sql`lk.url`)}
          where d.emails && coalesce(${own}, '{}')
         union
         select p.id from papers p where cardinality(${namesArray}) > 0 and p.authors ?| ${namesArray}`;
@@ -251,9 +298,15 @@ export async function claimSuggestions(
                       where t.paper_id = p.id and t.status = 'confirmed'), '{}') as taken,
            ${UNDER_REVIEW(sql`p.id`)} as under_review
       from cand join papers p on p.id = cand.id
-      left join page_current c on c.page_id = p.id
-      left join pdf_links lk on lk.url = c.pdf ->> 'url'
-      left join pdf_documents d on d.sha256 = lk.sha256
+      -- The paper's PDF with one of the account's addresses on it, if one has; else any of its PDFs.
+      left join lateral (
+        select d.emails, d.first_page_raw
+          from (${PAPER_PDFS}) pp
+          join pdf_documents d on d.sha256 = pp.sha256
+         where pp.page_id = p.id
+         order by (d.emails && coalesce(${own}, '{}')) desc, d.sha256
+         limit 1
+      ) d on true
       left join author_claims mine on mine.paper_id = p.id and mine.account_id = ${accountId}
      where p.merged_into is null and jsonb_array_length(p.authors) > 0
        -- One under review is found only by an address of the account's on it, and its names aren't shown.

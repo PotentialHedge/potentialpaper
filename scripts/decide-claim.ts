@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { eq } from 'drizzle-orm';
 import { getDb, getPool } from '@/db';
 import { accounts, paperIdentifiers } from '@/db/schema';
+import { mailClaimConfirmed } from '@/server/claim-requests';
 import { decideClaim, pendingClaims } from '@/server/claims';
 import { decidePageClaim, isPageClaim, pendingPageClaims } from '@/server/page-claims';
 import { refreshPaperPages } from '@/server/pages/refresh';
@@ -78,6 +79,13 @@ async function main() {
     .where(eq(paperIdentifiers.paperId, claim.paperId));
   await refreshPaperPages(identifiers);
   console.log(`${claim.status}: ${claim.authorName}`);
+  if (claim.status === 'confirmed') {
+    const mailed = await mailClaimConfirmed(claim.id).catch((err) => {
+      console.error('claim-confirmed mail failed:', err instanceof Error ? err.message : err);
+      return false;
+    });
+    console.log(mailed ? 'mailed the claimant' : 'did not mail the claimant (no confirmed address)');
+  }
 }
 
 main()

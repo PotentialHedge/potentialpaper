@@ -5,10 +5,9 @@ import { paperIdFromText, shortPath } from '@/lib/paper-ids';
 import { authHref } from '@/lib/return-to';
 import { ApiError } from '@/server/api/errors';
 import { authenticate } from '@/server/auth';
-import { mergePapers } from '@/server/merge-papers';
 import { lookupPaper } from '@/server/papers';
-import { refreshPageIds } from '@/server/pages/refresh';
 import { siteUrl } from '@/server/site';
+import { addAsVersion } from '@/server/version-requests';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +18,8 @@ function to(path: string): Response {
 /**
  * "Add as a version" on the "Add it?" page (`../page.tsx`): adds the new paper's page, as a search for it would, and
  * merges it into the paper chosen, as the signed-in reader, so its versions join that paper's and its identifier leads
- * there. A plain form post, which ends on the paper's page, or back on the form saying what went wrong.
+ * there, when the same-paper check is sure they are one paper (`server/version-requests.ts`). Otherwise it waits for
+ * an admin, and the form's page says so. A plain form post, which ends on the paper's page, or back on the form.
  */
 export async function POST(req: Request): Promise<Response> {
   const form = await req.formData();
@@ -50,14 +50,10 @@ export async function POST(req: Request): Promise<Response> {
   if (found.status === 'unavailable') return to(back("Its source isn't answering just now. Try again in a minute."));
   if (found.paper.id === survivor.id) return to(shortPath(Number(into)));
 
+  let outcome;
   try {
-    await mergePapers(
-      {
-        duplicateId: found.paper.id,
-        survivorId: survivor.id,
-        from: text,
-        summary: `Add ${text} as a version of this paper`,
-      },
+    outcome = await addAsVersion(
+      { duplicateId: found.paper.id, survivorId: survivor.id, identifier: text },
       { kind: 'account', accountId: principal.account.id, isAdmin: principal.isAdmin },
     );
   } catch (err) {
@@ -65,6 +61,6 @@ export async function POST(req: Request): Promise<Response> {
     // Its page was added; the merge wasn't. The form's page says so.
     return to(back(err.message));
   }
-  await refreshPageIds(db, [found.paper.id, survivor.id]);
+  if (outcome.status === 'pending') return to(`/new/paper?${new URLSearchParams({ id: text, waiting: into })}`);
   return to(shortPath(Number(into)));
 }

@@ -983,6 +983,51 @@ export const pageClaims = pgTable(
 
 export type PageClaim = typeof pageClaims.$inferSelect;
 
+/** What a version request's status can be: waiting for an admin, merged, or turned down. */
+export const VERSION_REQUEST_STATUSES = ['pending', 'merged', 'rejected'] as const;
+export type VersionRequestStatus = (typeof VERSION_REQUEST_STATUSES)[number];
+
+/**
+ * A reader's "Add as a version" that the same-paper check (`server/same-paper.ts`) wasn't sure enough of to merge at
+ * once: the paper they added (`duplicate_id`, which has its own page meanwhile) and the one they said it is a
+ * version of. An admin merges or rejects it (`npm run versions:decide`, `server/version-requests.ts`).
+ */
+export const versionRequests = pgTable(
+  'version_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    duplicateId: uuid('duplicate_id')
+      .notNull()
+      .references(() => papers.id, { onDelete: 'cascade' }),
+    survivorId: uuid('survivor_id')
+      .notNull()
+      .references(() => papers.id, { onDelete: 'cascade' }),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    /** The identifier the reader added, as they typed it: "arxiv:2512.10421". */
+    identifier: text('identifier').notNull(),
+    /** The model's probability that the two are the same paper; `null` if it gave none. */
+    probability: real('probability'),
+    status: text('status', { enum: VERSION_REQUEST_STATUSES }).notNull().default('pending'),
+    decidedBy: uuid('decided_by').references(() => accounts.id, { onDelete: 'set null' }),
+    decidedAt: timestamp('decided_at', { withTimezone: true, mode: 'date' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('version_requests_pending_key')
+      .on(t.duplicateId, t.survivorId)
+      .where(sql`${t.status} = 'pending'`),
+    index('version_requests_status_idx').on(t.status),
+    check(
+      'version_requests_status_check',
+      sql.raw(`status in (${VERSION_REQUEST_STATUSES.map((s) => `'${s}'`).join(', ')})`),
+    ),
+  ],
+);
+
+export type VersionRequest = typeof versionRequests.$inferSelect;
+
 /**
  * What an API token may do: `read` the viewer's own data, `write` as them (posts and edits, `git push`
  * included), `push` to pages with git and nothing else (what a git credential helper keeps on disk).
