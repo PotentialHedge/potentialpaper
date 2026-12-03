@@ -39,13 +39,11 @@ if [[ -z "${SKIP_BUILD:-}" ]]; then
   compose --profile tools build
 fi
 compose up -d postgres
-# A dump before migrating (DEPLOY.md), the newest three kept. SKIP_DUMP=1 when the deploy has no migration.
+# A snapshot to R2 before migrating (DEPLOY.md, "Backups"); one already going is waited for. SKIP_DUMP=1 when the
+# deploy has no migration.
 if [[ -z "${SKIP_DUMP:-}" ]]; then
-  dump=~/backups/potentialpaper-$(date +%F-%H%M).dump
-  echo "dumping the database to $dump"
-  docker exec potentialpaper-postgres-1 pg_dump -U potentialpaper -Fc potentialpaper > "$dump.part"
-  mv "$dump.part" "$dump"
-  ls -t ~/backups/potentialpaper-*.dump | tail -n +4 | xargs -r rm --
+  echo "backing the database up to R2"
+  WAIT=1 scripts/backup-r2.sh
 fi
 compose --profile tools run --rm tools
 

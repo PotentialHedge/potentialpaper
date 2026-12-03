@@ -5,8 +5,7 @@ many sent from acceptodds), so a broken deploy, downtime or lost data now reache
 this host, and:
 
 - **Never reset, reseed or overwrite production's database.** Copying goes one way only, production into staging.
-- **Take a dump before migrating** (`docker exec potentialpaper-postgres-1 pg_dump -U potentialpaper -Fc
-potentialpaper > ~/backups/potentialpaper-$(date +%F-%H%M).dump`). Migrations must not destroy data people made,
+- **Back up before migrating** (`scripts/backup-r2.sh`, which `deploy-prod.sh` runs; see "Backups"). Migrations must not destroy data people made,
   and the old app keeps serving while they run, so a migration should leave the schema usable by the running build.
 - **Try risky changes on staging first**: migrations that rewrite data, auth and sign-in changes, and anything the
   consumers rebuild.
@@ -18,7 +17,7 @@ potentialpaper > ~/backups/potentialpaper-$(date +%F-%H%M).dump`). Migrations mu
 
 Deploy a commit on `main` from a clean worktree of it, since the shared checkout can hold other sessions' uncommitted
 work, which the image's `COPY . .` would ship. The compose project name is fixed (`potentialpaper`), so the worktree
-drives the same containers. A deploy takes some minutes (mostly the build and the dump), so run it as a systemd job,
+drives the same containers. A deploy takes some minutes (mostly the build and the backup), so run it as a systemd job,
 which outlives the shell that starts it.
 
 ```sh
@@ -31,7 +30,7 @@ systemd-run --user --unit=pp-deploy-$C --collect -p StandardOutput=file:$HOME/de
 `scripts/deploy-prod.sh`, in order:
 
 1. builds the app and tools images, tagged with the commit (`GIT_COMMIT`);
-2. dumps the database to `~/backups/potentialpaper-<date>.dump`, keeping the newest three (`SKIP_DUMP=1` skips it);
+2. backs the database up to R2 (`scripts/backup-r2.sh`, waiting for a run already going; `SKIP_DUMP=1` skips it);
 3. runs the migrations (`npm run db:migrate`) while the old app still serves;
 4. starts a new app container beside the old one (`--scale app=2 --no-recreate`) and waits until Docker calls it
    healthy (`/healthz`) and Traefik's API (`127.0.0.1:8080`) lists it `UP`. A new container that doesn't get there
@@ -93,6 +92,29 @@ docker exec potentialpaper-staging-postgres-1 psql -U potentialpaper -d potentia
 
 then migrate and start as above.
 
+## Backups
+
+`scripts/backup-r2.sh` sends the production database to the R2 bucket `potentialpaper-db-backups` with restic: an
+uncompressed `pg_dump -Fc` streamed in, encrypted on the host, and only the chunks the repository lacks uploaded, with
+`.env.production` alongside whenever it changed. Windmill runs it every six hours (`~/ops/windmill/host-run
+backup-potentialpaper`, log in `~/logs/ops/backup-potentialpaper.log`), and `deploy-prod.sh` before it migrates. Kept: the
+newest 4 snapshots, one a day for 30 days, one a month for 12. The first run of a day prunes and checks a tenth of the
+data; the first of a week reads the newest dump back through `pg_restore`. No dumps are kept on the host.
+
+Its settings are in `~/.config/potentialpaper/db-backup.env` (mode 600): the repository, `RESTIC_PASSWORD`, and the
+key of the account token "potentialpaper-db-backups (restic, bucket-scoped)", which reaches that bucket only. Without
+`RESTIC_PASSWORD` the backups can't be read; a copy is in the Mac's keychain (service `potentialpaper-db-backup-restic`).
+
+Restoring the newest into an empty database:
+
+```sh
+set -a; . ~/.config/potentialpaper/db-backup.env; set +a
+restic snapshots --tag db                                   # pick one, or use latest
+restic dump --tag db latest /potentialpaper-prod.dump \
+  | docker exec -i <postgres> pg_restore -U potentialpaper -d potentialpaper --no-owner
+restic dump --tag env latest <path of .env.production>        # the settings, as of that run
+```
+
 ## Why each step is there
 
 - **Migrations run as their own step**, never at app start. `dc run --rm tools npm run <script>` runs any
@@ -139,6 +161,13 @@ when that is the PDF itself, such as OpenReview's, else its address in R2; a pap
 every `metadata.json` says layout 8), then `scripts/purge-edge-cache.sh`. Nothing is deleted from R2. Until a page is
 moved its PDFs keep working as before; only adding a new `versions/<id>.pdf` is refused. `-- --dry-run` lists what it
 would change. It is safe to run again.
+
+## Same-paper check
+
+"Add as a version" asks TypeSafe's JEV decision model whether the two papers are one (`src/server/same-paper.ts`),
+through nano-gpt, with `NANOGPT_API_KEY` in `.env.production` (`JEV_MODEL` overrides `typesafe/jev-1.14`). Without
+the key, or when it doesn't answer, nothing merges on its own: every "Add as a version" waits for an admin, who is
+mailed at `ADMIN_EMAILS`, and lists and decides them with `npm run versions:decide`.
 
 ## PDF ingest
 
