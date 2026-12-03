@@ -1722,13 +1722,18 @@ export const signalValues = pgTable(
 
 /**
  * Messages at the top of the home page (`components/Announcements.tsx`). Admins write them by script
- * (`npm run announcements`), as there is no admin UI (DESIGN.md §5). Markdown, rendered as a comment is.
+ * (`npm run announcements`), as there is no admin UI (DESIGN.md §5). Markdown, rendered as a comment is, or HTML
+ * through an allowlist (`server/announcement-html.ts`), drawn in a box.
  */
 export const announcements = pgTable(
   'announcements',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     body: text('body').notNull(),
+    /** How `body` is written. */
+    format: text('format', { enum: ['markdown', 'html'] })
+      .notNull()
+      .default('markdown'),
     /** Shown only to a signed-in reader. */
     signedInOnly: boolean('signed_in_only').notNull().default(false),
     /** Hidden from then on; never when null. */

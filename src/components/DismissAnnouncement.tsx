@@ -3,6 +3,7 @@
 import { track } from '@/lib/track';
 import { useState } from 'react';
 import { DISMISSED_COOKIE, withDismissed } from '@/lib/announcements';
+import { ui } from './ui';
 
 function readCookie(name: string): string | undefined {
   const pair = document.cookie.split('; ').find((c) => c.startsWith(`${name}=`));
@@ -11,15 +12,27 @@ function readCookie(name: string): string | undefined {
 
 /**
  * One announcement, with a × that hides it in this browser for good (by id, so a new one shows again). Remembered in a
- * cookie, which the home page reads, so a dismissed one is never drawn at all.
+ * cookie, which the home page reads, so a dismissed one is never drawn at all. `boxed`: in a box, as an HTML one is.
  */
-export function DismissAnnouncement({ id, children }: { id: string; children: React.ReactNode }) {
+export function DismissAnnouncement({
+  id,
+  boxed = false,
+  children,
+}: {
+  id: string;
+  boxed?: boolean;
+  children: React.ReactNode;
+}) {
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
   return (
     <div
       role="note"
-      className="flex items-baseline gap-x-3 border-b border-rule pb-1 text-[14px] text-subtle"
+      className={
+        boxed
+          ? `${ui.box} flex items-start gap-x-3 text-ink`
+          : 'flex items-baseline gap-x-3 border-b border-rule pb-1 text-[14px] text-subtle'
+      }
       onClick={(e) => {
         if ((e.target as Element).closest('a')) track('announcement_clicked', { announcement: id });
       }}

@@ -1,14 +1,16 @@
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { getDb, type Database } from '@/db';
 import { announcements, type Announcement } from '@/db/schema';
+import { announcementHtmlProblem } from './announcement-html';
 
 /**
  * Messages at the top of the home page, which admins write by script (`npm run announcements`). Their only writer.
  */
 
 export interface AnnouncementInput {
-  /** Markdown, rendered as a comment is. */
+  /** Markdown, rendered as a comment is, or HTML when `format` is `html`. */
   body: string;
+  format?: Announcement['format'];
   /** Shown only to a signed-in reader. */
   signedInOnly?: boolean;
 }
@@ -16,9 +18,12 @@ export interface AnnouncementInput {
 export async function addAnnouncement(input: AnnouncementInput, database: Database = getDb()): Promise<Announcement> {
   const body = input.body.trim();
   if (!body) throw new Error('an announcement needs a body');
+  const format = input.format ?? 'markdown';
+  const problem = format === 'html' ? announcementHtmlProblem(body) : null;
+  if (problem) throw new Error(`the announcement ${problem}`);
   const [row] = await database
     .insert(announcements)
-    .values({ body, signedInOnly: input.signedInOnly ?? false })
+    .values({ body, format, signedInOnly: input.signedInOnly ?? false })
     .returning();
   return row;
 }

@@ -21,6 +21,12 @@ describe('announcements', () => {
     expect((await allAnnouncements())[0].hiddenAt).not.toBeNull();
   });
 
+  it('keeps an HTML one as written, and refuses one the allowlist would change', async () => {
+    const a = await addAnnouncement({ body: '<p style="color:red">Hi</p>', format: 'html' });
+    expect((await currentAnnouncements(false))[0]).toMatchObject({ id: a.id, format: 'html' });
+    await expect(addAnnouncement({ body: '<script>alert(1)</script>', format: 'html' })).rejects.toThrow(/script/);
+  });
+
   it('refuses an empty body', async () => {
     await expect(addAnnouncement({ body: '  ' })).rejects.toThrow();
   });

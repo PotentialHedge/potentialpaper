@@ -463,6 +463,13 @@
       "when": 1796249280064,
       "tag": "0065_pdf_links",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796316086810,
+      "tag": "0066_announcement_format",
+      "breakpoints": true
     }
   ]
 }

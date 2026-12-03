@@ -8,7 +8,7 @@ import sanitizeHtml from 'sanitize-html';
  * in the repo has to be what is shown. The renderer still runs the same allowlist, as a second lock.
  */
 
-const TAGS = [
+export const TAGS = [
   'p',
   'br',
   'hr',
@@ -78,7 +78,7 @@ const ATTRIBUTES: Record<string, string[]> = {
 const SCHEMES: Record<string, string[]> = { href: ['http', 'https', 'mailto'], src: ['https'] };
 
 /** The scheme an address names, as a browser would read it: blanks and control characters inside don't count. */
-function schemeOf(url: string): string | null {
+export function schemeOf(url: string): string | null {
   const match = /^([a-z][a-z0-9+.-]*):/i.exec(url.replace(/[\u0000-\u0020\u007f]+/g, ''));
   return match ? match[1].toLowerCase() : null;
 }
