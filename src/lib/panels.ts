@@ -34,6 +34,7 @@ export const PAGE_PANELS = {
   venue: [
     { id: 'about', slot: 'venue.aside', title: 'Dates, location and website' },
     { id: 'editions', slot: 'venue.main', title: 'Editions' },
+    { id: 'decisions', slot: 'venue.main', title: 'Decisions' },
     { id: 'scores', slot: 'venue.main', title: 'Review scores' },
     { id: 'sections', slot: 'venue.main', title: 'Sections' },
     { id: 'categories', slot: 'venue.aside', title: 'Categories' },

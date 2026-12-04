@@ -7,6 +7,8 @@ import { sourceTitle, sourceUrl } from '@/lib/venues';
 import {
   presentVenuePapers,
   type StatusCounts,
+  type VenueStatus,
+  venueAcceptance,
   venueChildren,
   venueDecisions,
   type VenueScoreField,
@@ -208,6 +210,137 @@ export async function VenuePapers({ kind, pageKey: key, pageId }: KindPanelProps
     venueDecisions(pageId),
   ]);
   return <VenuePapersList identifier={identifier} initial={initial} counts={counts} decisions={decisions} />;
+}
+
+/** Statuses as the decisions bar lays them out, left to right, with their colours. */
+const DECISION_PARTS: { status: VenueStatus; label: string; colour: string }[] = [
+  { status: 'accepted', label: 'Accepted', colour: 'bg-up' },
+  { status: 'rejected', label: 'Rejected', colour: 'bg-down/70' },
+  { status: 'desk_rejected', label: 'Desk rejected', colour: 'bg-down/35' },
+  { status: 'withdrawn', label: 'Withdrawn', colour: 'bg-faint/60' },
+  { status: 'under_review', label: 'No decision yet', colour: 'bg-rule-strong' },
+];
+
+const percent = (n: number, of: number) => (of > 0 ? `${Math.round((100 * n) / of)}%` : '–');
+
+/** A band of scores as the table names it: "2.5 to 3". */
+const band = (b: { lo: number; hi: number }) => `${score(b.lo)} to ${score(b.hi)}`;
+
+/** Bands with fewer decided submissions than this show their counts but no rate: a rate of 2 of 3 says little. */
+const MIN_BAND = 5;
+
+/**
+ * How the venue decided, once it has: every submission by outcome in one bar, the acceptance rate, the kinds of
+ * acceptance ("Accept (Oral)", …) as the venue words them, and the acceptance rate at each band of the first score
+ * (usually the overall rating). Nothing before any decision is out.
+ */
+export async function VenueDecisions({ pageId }: KindPanelProps) {
+  const [counts, decisions, acceptance] = await Promise.all([
+    venueStatusCounts(pageId),
+    venueDecisions(pageId),
+    venueAcceptance(pageId),
+  ]);
+  const accepted = counts.accepted ?? 0;
+  const rejected = counts.rejected ?? 0;
+  if (accepted + rejected === 0) return null;
+  const parts = DECISION_PARTS.map((p) => ({ ...p, count: counts[p.status] ?? 0 })).filter((p) => p.count > 0);
+  const total = counts.total;
+  const decided = accepted + rejected + (counts.desk_rejected ?? 0);
+  const kinds = decisions.filter((d) => /^accept/i.test(d.decision));
+  return (
+    <section id="decisions">
+      <h2 className={ui.groupHeading}>Decisions</h2>
+      <p className="font-sans text-sm">
+        <span className="font-mono text-base">{percent(accepted, decided)}</span> accepted:{' '}
+        <span className="font-mono">{accepted.toLocaleString('en')}</span> of the{' '}
+        <span className="font-mono">{decided.toLocaleString('en')}</span> decided on ·{' '}
+        <span className="font-mono">{percent(accepted, total)}</span> of all{' '}
+        <span className="font-mono">{total.toLocaleString('en')}</span> submissions
+      </p>
+      <figure className="mt-3">
+        <div
+          role="img"
+          aria-label={parts.map((p) => `${p.label} ${p.count}`).join(', ')}
+          className="flex h-4 w-full gap-px"
+        >
+          {parts.map((p) => (
+            <div
+              key={p.status}
+              className={p.colour}
+              style={{ width: `${(100 * p.count) / Math.max(1, total)}%` }}
+              title={`${p.label}: ${p.count.toLocaleString('en')} (${percent(p.count, total)})`}
+            />
+          ))}
+        </div>
+        <figcaption className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 font-sans text-xs text-muted">
+          {parts.map((p) => (
+            <span key={p.status} className="whitespace-nowrap">
+              <span aria-hidden className={`mr-1 inline-block h-2 w-2 align-middle ${p.colour}`} />
+              {p.label} <span className="font-mono text-ink">{p.count.toLocaleString('en')}</span>
+            </span>
+          ))}
+        </figcaption>
+      </figure>
+      {kinds.length > 1 && (
+        <p className="mt-3 font-sans text-sm">
+          {kinds.map((d, i) => (
+            <span key={d.decision} className="whitespace-nowrap">
+              {i > 0 && ' · '}
+              {d.decision} <span className="font-mono">{d.count.toLocaleString('en')}</span>{' '}
+              <span className="text-muted">({percent(d.count, accepted)})</span>
+            </span>
+          ))}
+        </p>
+      )}
+      {acceptance.map((a) => (
+        <div key={a.venue.id} className="mt-6">
+          <h3 className={ui.sectionHeading}>
+            Acceptance by {a.label.toLowerCase()}
+            {acceptance.length > 1 && ` at ${a.venue.name}`}
+          </h3>
+          <div className={ui.tableScroll}>
+            <table className={ui.table}>
+              <thead>
+                <tr>
+                  <th className={ui.th()}>Mean {a.label.toLowerCase()}</th>
+                  <th className={ui.th(true)}>Accepted</th>
+                  <th className={`${ui.th()} w-1/2`}>Rate</th>
+                </tr>
+              </thead>
+              <tbody className="font-sans text-sm">
+                {a.bands.toReversed().map((b) => {
+                  const n = b.accepted + b.rejected;
+                  const rate = n >= MIN_BAND ? b.accepted / n : null;
+                  return (
+                    <tr key={b.lo}>
+                      <td className={`${ui.td} font-mono whitespace-nowrap`}>{band(b)}</td>
+                      <td className={`${ui.td} ${ui.num}`}>
+                        {n === 0 ? '–' : `${b.accepted.toLocaleString('en')} of ${n.toLocaleString('en')}`}
+                      </td>
+                      <td className={ui.td}>
+                        {rate !== null && (
+                          <span className="flex items-center gap-2">
+                            <span className="h-2.5 flex-1 bg-rule">
+                              <span className="block h-full bg-up" style={{ width: `${100 * rate}%` }} />
+                            </span>
+                            <span className="w-10 text-right font-mono">{percent(b.accepted, n)}</span>
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+      <p className={ui.fine}>
+        Decided on: accepted, rejected or desk rejected. By score, each submission&apos;s mean over its public reviews,
+        and only those accepted or rejected; a band with fewer than {MIN_BAND} shows no rate.
+      </p>
+    </section>
+  );
 }
 
 /** Outcomes as the figure stacks them, bottom up, with their colours and words. */

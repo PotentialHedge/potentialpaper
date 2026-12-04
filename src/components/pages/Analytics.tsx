@@ -13,7 +13,15 @@ import { KINDS, type PageKind } from '@/lib/kinds';
  */
 
 export interface PageAnalytics {
-  days: { day: string; views: number; git: number; bots: number; botSources: Record<BotSource, number> }[];
+  days: {
+    day: string;
+    views: number;
+    git: number;
+    bots: number;
+    botSources: Record<BotSource, number>;
+    demoShown: number;
+    demoUsed: number;
+  }[];
   totalViews: number;
   time: number[];
   institutions: { name: string; visitors: number }[];
@@ -188,6 +196,52 @@ function DailyChart({
   );
 }
 
+/**
+ * Readers who had a demo on screen and who used one, a day. Shown when the page has demos, or had them: the tab is on
+ * the page itself, so its frames are in this document (`DemoFrames`).
+ */
+function Demos({ days }: { days: PageAnalytics['days'] }) {
+  const [onPage] = useState(() => document.querySelector('iframe.demo-frame') !== null);
+  const shown = days.reduce((sum, d) => sum + d.demoShown, 0);
+  const used = days.reduce((sum, d) => sum + d.demoUsed, 0);
+  if (!onPage && shown + used === 0) return null;
+  const first = days[0]?.day;
+  const last = days[days.length - 1]?.day;
+  return (
+    <>
+      <h2 className={ui.groupHeading}>Demos</h2>
+      {shown + used === 0 ? (
+        <p className="text-sm text-muted italic">Nothing measured yet.</p>
+      ) : (
+        <>
+          <p className="font-sans text-sm">
+            <span className="font-mono">{n(shown)}</span> saw a demo · <span className="font-mono">{n(used)}</span> used
+            one{shown > 0 && ` (${Math.round((100 * used) / shown)}%)`}
+          </p>
+          <figure className="mt-3">
+            <Bars
+              segments={days.map((d) => [d.demoUsed, Math.max(0, d.demoShown - d.demoUsed)])}
+              colours={['bg-accent/70', 'bg-accent/25']}
+              names={['Used one', 'Only saw one']}
+              titles={days.map((d) => `${shortDate(d.day)}: ${n(d.demoShown)} saw, ${n(d.demoUsed)} used`)}
+              height="h-20"
+              label={`Demos: ${n(shown)} visitors saw one and ${n(used)} used one over the last ${days.length} days`}
+            />
+            <div className="mt-0.5 flex justify-between font-mono text-[11px] text-muted">
+              <span>{first && shortDate(first)}</span>
+              <span>{last && shortDate(last)}</span>
+            </div>
+          </figure>
+        </>
+      )}
+      <p className={ui.fine}>
+        Over the last {days.length} days, each visitor counted once a day. Saw: half of a demo was on screen. Used: they
+        clicked or typed in it, or opened it full screen.
+      </p>
+    </>
+  );
+}
+
 function lastDays(data: PageAnalytics, metric: 'views' | 'git' | 'bots', days: number): number {
   return data.days.slice(-days).reduce((sum, d) => sum + d[metric], 0);
 }
@@ -278,6 +332,8 @@ export function AnalyticsPanel({
           </figcaption>
         </figure>
       )}
+
+      <Demos days={data.days} />
 
       <h2 className={ui.groupHeading}>Where readers are from</h2>
       {data.institutions.length === 0 ? (

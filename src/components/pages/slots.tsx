@@ -10,7 +10,7 @@ import { Backlinks, Links, type PageCommon, References, Sections, Categories } f
 import { OrgAbout, OrgDepartments, OrgPeople, OrgVenues } from './org-panels';
 import { CategoryAbout, CategoryMembers, type CategoryView } from './category-panels';
 import { UserActivity, UserComments, UserIdentity, UserPapers } from './user-panels';
-import { VenueAbout, VenueEditions, VenuePapers, VenueScores } from './venue-panels';
+import { VenueAbout, VenueDecisions, VenueEditions, VenuePapers, VenueScores } from './venue-panels';
 
 /**
  * The panels of the kinds of page other than a paper (`lib/kinds.ts`), by id in `lib/panels.ts`: every kind's
@@ -88,7 +88,14 @@ function OwnFacts({ kind, own, address }: KindPanelProps) {
 
 export const KIND_PANELS: Record<KeyedKind, Record<string, ComponentType<KindPanelProps>>> = {
   // Its editions, its review scores, its submissions by status.
-  venue: { ...COMMON, about: VenueAbout, editions: VenueEditions, scores: VenueScores, papers: VenuePapers },
+  venue: {
+    ...COMMON,
+    about: VenueAbout,
+    editions: VenueEditions,
+    decisions: VenueDecisions,
+    scores: VenueScores,
+    papers: VenuePapers,
+  },
   // Its article, then what is in it: its subcategories and its other pages, as a Wikipedia category lists them.
   category: { ...COMMON, about: CategoryAbout, members: CategoryMembers, facts: OwnFacts },
   // Where it sits, its departments and labs, the people who show it as their institution, its venues, and

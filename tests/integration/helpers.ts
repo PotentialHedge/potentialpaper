@@ -66,6 +66,7 @@ import * as claimSuggestions from '@/app/api/v1/me/claim-suggestions/route';
 import * as follows from '@/app/api/v1/follows/route';
 import * as views from '@/app/api/v1/views/route';
 import * as viewTime from '@/app/api/v1/views/time/route';
+import * as viewDemo from '@/app/api/v1/views/demo/route';
 import * as analytics from '@/app/api/v1/analytics/route';
 import * as transitions from '@/app/api/v1/transitions/route';
 import * as mySettings from '@/app/api/v1/me/settings/route';
@@ -176,6 +177,7 @@ const ROUTES: [RegExp, any][] = [
   [/^\/follows(\?.*)?$/, follows],
   [/^\/views$/, views],
   [/^\/views\/time$/, viewTime],
+  [/^\/views\/demo$/, viewDemo],
   [/^\/analytics(\?.*)?$/, analytics],
   [/^\/transitions$/, transitions],
   [/^\/me\/settings$/, mySettings],

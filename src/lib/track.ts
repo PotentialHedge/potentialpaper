@@ -92,6 +92,10 @@ export type EventName =
   | 'review_comments_opened'
   | 'review_comments_more'
   | 'section_toggled'
+  // a paper's demos (`DemoFrames`), once a page view each: one on screen, one used (clicked or typed into, or full
+  // screen). Also counted for the page's own analytics.
+  | 'demo_shown'
+  | 'demo_used'
   // a link in what a page's people wrote followed (`trackLinks`): `target` is where (a `LinkArea`:
   // 'abstract', 'title_links', 'versions', 'comment', …), `kind` whether it leads off the site, to this site, or within the page,
   // `domain` the other site's host

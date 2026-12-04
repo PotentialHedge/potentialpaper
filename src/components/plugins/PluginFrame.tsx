@@ -323,7 +323,11 @@ export function PluginFrame({
       setHeight: (h) => setHeight(Math.max(0, h)),
       openUrl: (url) => {
         track('plugin_link_opened', { plugin: pluginLabel(latest.current.plugin) });
-        window.open(url, '_blank', 'noopener,noreferrer');
+        // A page of this site opens in place, as its own links do, but only on a click or a key in the frame (which
+        // activates this window too): a plugin can't move the reader off the page on its own.
+        const own = new URL(url).origin === window.location.origin;
+        if (own && navigator.userActivation?.isActive) window.location.assign(url);
+        else window.open(url, '_blank', 'noopener,noreferrer');
       },
       setPath: (path) => {
         const { surface, plugin } = latest.current;
