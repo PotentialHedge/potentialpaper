@@ -1,7 +1,9 @@
 /**
- * The address a person signed up with and has not confirmed yet, remembered
- * in this browser only so the "confirm your email" banner can follow them
- * around the site while they wait for the mail (issue #15). A convenience,
+ * The address a sign-in or sign-up code was mailed to and not yet used,
+ * remembered in this browser only so the bar with the code field can follow
+ * the person around the site while they wait for the mail (issue #15). It is
+ * also how tabs learn of a sign-in in another tab (the mail's link opened):
+ * that tab clears it, and the others hear it (`subscribePending`). A convenience,
  * nothing more: it grants nothing, the server never reads it, and it is gone
  * after the hour the code is valid for. Storage can throw (private windows,
  * blocked site data), so every access is guarded and a failure means no

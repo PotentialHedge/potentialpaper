@@ -34,3 +34,23 @@ export function authHref(
   const qs = params.toString();
   return qs ? `${page}?${qs}` : page;
 }
+
+/**
+ * Pages that send a signed-out reader to `/signin`: going back to one while a code is on its way would only land
+ * there again. Kept in step with the pages' own `redirect(authHref('/signin', …))`.
+ */
+const SIGNED_IN_ONLY = [
+  /^\/papers(?:[/?#]|$)/,
+  /^\/profile(?:[/?#]|$)/,
+  /^\/claim(?:[/?#]|$)/,
+  /^\/code\//,
+  /^\/agent\/connect\//,
+  /^\/new\//,
+  /^\/c\/[^/?#]+\/edit(?:[/?#]|$)/,
+];
+
+/** Where "keep browsing" goes while a sign-in waits: back to `returnTo`, or home when that page needs a session. */
+export function browseHref(returnTo: string): string {
+  const next = safeReturnTo(returnTo);
+  return SIGNED_IN_ONLY.some((re) => re.test(next)) ? '/' : next;
+}

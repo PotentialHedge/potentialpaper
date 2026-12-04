@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { betterAuth } from 'better-auth';
-import { APIError } from 'better-auth/api';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { emailOTP } from 'better-auth/plugins/email-otp';
 import { magicLink } from 'better-auth/plugins/magic-link';
@@ -22,9 +22,11 @@ import { sendMail } from './mail';
  * Sign-up is by email alone (`server/onboarding.ts`), and only from an address whose domain is on
  * the institution allowlist (`server/institution-domains.ts`). The account is created only when that
  * address is **confirmed**, which is also what marks the account verified.
- * One mail confirms it two ways: a link, and a 6-digit code typed into
- * `/verify-email` in the tab the person signed up in (issue #15), so they are never
- * stuck on a "check your inbox" page or sent to a new tab.
+ * Every auth mail that signs in carries two ways in: a link, and a 6-digit
+ * sign-in code typed into `/verify-email` (or the bar across the site) in the
+ * tab the person started in (issue #15), so a slow mail never strands them on
+ * a "check your inbox" page and never sends them to a new tab. There is one
+ * kind of code, `sign-in` (`signInCode`), for sign-up and sign-in alike.
  *
  * Nothing outside `server/auth.ts` should ask this module who a request is.
  */
@@ -53,16 +55,20 @@ const MAGIC_LINK_MAIL_BUDGET: RateLimitConfig = { burst: 5, perSecond: 5 / 86_40
 
 /**
  * The email-OTP plugin's routes that stay off. It is here for one thing: the
- * code in the confirmation mail, typed at `/verify-email`. That code is only
- * ever sent with its link, from `sendVerificationEmail`, so every route that
- * *sends* a code is off — one resend path, not two. Sign-in by code (which
- * would also sign up, past the password), email change, and the password
- * codes are off too. What stays on: confirming by code. Every code is
- * hashed, an hour, three wrong guesses.
+ * sign-in code in every mail with a sign-in or confirmation link, typed at
+ * `/verify-email` or in the bar across the site, and checked by
+ * `/sign-in/email-otp`, the one route left on. A code is only ever minted
+ * with its link, after that link's checks (the domain allowlist, the mail
+ * budgets), so every route that *sends* a code is off: one resend path, not
+ * two. Like the link, a code for an address with no user makes one,
+ * confirmed; for an unconfirmed user it drops whatever access predates the
+ * proof (Better Auth's `revokeUnprovenAccountAccess`). Confirming by code,
+ * email change and the password codes are off. Every code is hashed, an
+ * hour, three wrong guesses.
  */
 const DISABLED_OTP_PATHS = [
   '/email-otp/send-verification-otp',
-  '/sign-in/email-otp',
+  '/email-otp/verify-email',
   '/email-otp/request-password-reset',
   '/forget-password/email-otp',
   '/email-otp/check-verification-otp',
@@ -125,8 +131,7 @@ export async function resetTokenEmail(token: string, database: Database = getDb(
 }
 
 /**
- * Auth mail per address — confirmations, resets and onboarding's "already
- * registered" codes together: 10, refilling over a day. Every route that sends one is
+ * Auth mail per address — confirmations and resets together: 10, refilling over a day. Every route that sends one is
  * anonymous, and Better Auth's own limiter is per IP; this caps what any
  * number of IPs can send one inbox, and how many fresh codes (3 guesses
  * each) anyone can have minted for it. `false` means send nothing.
@@ -151,6 +156,14 @@ export async function revokeUnprovenAccess(userId: string, database: Pick<Databa
 }
 
 export function createAuth(database: Database) {
+  /**
+   * A fresh sign-in code for `email`, for the mail about to be sent with its
+   * link. Each one replaces the last: only the newest works.
+   */
+  function signInCode(email: string): Promise<string> {
+    return auth.api.createVerificationOTP({ body: { email, type: 'sign-in' } });
+  }
+
   const auth = betterAuth({
     appName: 'potentialpaper',
     baseURL: baseURL(),
@@ -188,8 +201,7 @@ export function createAuth(database: Database) {
         // Silently over budget, as above: before a code is minted, so a
         // spent budget also stops handing out fresh guesses.
         if (!(await authMailBudget(user.email))) return;
-        // Each mail rotates the code: only the newest one works.
-        const code = await auth.api.createVerificationOTP({ body: { email: user.email, type: 'email-verification' } });
+        const code = await signInCode(user.email);
         // Never Better Auth's URL itself: a mail scanner's GET would confirm and sign in (`mailLinkUrl`).
         await sendMail({ to: user.email, ...confirmationMail(code, mailLinkUrl(url)) });
       },
@@ -255,6 +267,25 @@ export function createAuth(database: Database) {
     // about a person is on `accounts`, set by `PATCH /me`, and `user.name` stays empty.
     disabledPaths: ['/sign-up/email', '/update-user', ...DISABLED_OTP_PATHS],
 
+    hooks: {
+      // A code that makes a user takes no name or picture from the browser,
+      // as a sign-in link does not: `user.name` stays empty (see above).
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== '/sign-in/email-otp') return;
+        const body = (ctx.body ?? {}) as Record<string, unknown>;
+        if (Object.keys(body).some((k) => k !== 'email' && k !== 'otp')) {
+          throw new APIError('BAD_REQUEST', { message: 'only email and otp are accepted' });
+        }
+      }),
+      // A code proves the address as confirming it does, so it makes the account then, as
+      // `afterEmailVerification` does for a confirmation (`server/auth.ts` would otherwise make it lazily).
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== '/sign-in/email-otp') return;
+        const signedIn = ctx.context.newSession?.user;
+        if (signedIn?.emailVerified) await ensureAccountForUser({ id: signedIn.id, email: signedIn.email }, database);
+      }),
+    },
+
     advanced: {
       // Better Auth skips its origin/CSRF check when NODE_ENV=test. Pin it on,
       // so the tests exercise what production runs.
@@ -292,23 +323,21 @@ export function createAuth(database: Database) {
               message: 'too many sign-in links to this address; try again later',
             });
           }
-          if (metadata?.existingAccount === EXISTING_ACCOUNT && (await authMailBudget(address))) {
-            // Onboarding with an address that has an account: say so, and add
-            // a code for the page the person is on (`/verify-email`'s
-            // `CodeForm`). For a confirmed address that code signs in.
-            const code = await auth.api.createVerificationOTP({
-              body: { email: address, type: 'email-verification' },
-            });
+          const code = await signInCode(address);
+          if (metadata?.existingAccount === EXISTING_ACCOUNT) {
+            // Onboarding with an address that has an account: say so.
             await sendMail({ to: address, ...existingAccountMail(code, url) });
             return;
           }
-          await sendMail({ to: address, ...magicLinkMail(url) });
+          await sendMail({ to: address, ...magicLinkMail(code, url) });
         },
       }),
       emailOTP({
         expiresIn: CONFIRMATION_TTL_SECONDS,
         storeOTP: 'hashed',
-        disableSignUp: true,
+        // A code makes a user for an address with none, as the sign-in link
+        // it came with does; the allowlist was checked before either was sent.
+        disableSignUp: false,
         // Never called: every route that would send a code is disabled above.
         sendVerificationOTP: async () => {
           throw new Error('codes are sent only with the confirmation link');

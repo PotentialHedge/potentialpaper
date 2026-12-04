@@ -5,7 +5,7 @@ import { user } from '@/db/auth-schema';
 import { accounts, affiliations } from '@/db/schema';
 import { pruneUnconfirmedUsers } from '@/server/onboarding';
 import { devOutbox } from '@/server/mail';
-import { api, authCall, closePool, lastMailTo, resetDatabase, signUp } from './helpers';
+import { api, authCall, closePool, cookieFrom, lastMailTo, resetDatabase, signUp } from './helpers';
 
 beforeEach(resetDatabase);
 afterAll(closePool);
@@ -84,6 +84,75 @@ describe('signing up', () => {
     expect(await pruneUnconfirmedUsers({ now: later })).toBe(1);
     const left = await getDb().select({ email: user.email }).from(user);
     expect(left.map((u) => u.email)).toEqual(['confirmed@ethz.ch']);
+  });
+});
+
+/** Ask `/signin`'s way: a sign-in link, which comes with a code. Returns the code from the subject. */
+async function mailSignIn(email: string): Promise<string> {
+  const res = await authCall('POST', '/sign-in/magic-link', { body: { email, callbackURL: '/verify-email' } });
+  expect(res.status).toBe(200);
+  const code = /\b(\d{6})\b/.exec(lastMailTo(email)?.subject ?? '')?.[1];
+  if (!code) throw new Error(`no code in mail: ${lastMailTo(email)?.subject}`);
+  return code;
+}
+
+describe('signing in by code', () => {
+  it('mails a code with the sign-in link', async () => {
+    await mailSignIn('ada@ethz.ch');
+    const mail = lastMailTo('ada@ethz.ch');
+    expect(mail?.subject).toMatch(/^\d{6} is your potentialpaper sign-in code$/);
+    expect(mail?.text).toContain('/signin/link?');
+  });
+
+  it('signs in an address with an account', async () => {
+    await signUp('ada@ethz.ch');
+    const code = await mailSignIn('ada@ethz.ch');
+    const res = await authCall('POST', '/sign-in/email-otp', { body: { email: 'ada@ethz.ch', otp: code } });
+    expect(res.status).toBe(200);
+    expect((await api('GET', '/me', { cookie: cookieFrom(res) })).body.verified).toBe(true);
+  });
+
+  it('makes a verified account for an address with none, as the link would', async () => {
+    const code = await mailSignIn('ada@ethz.ch');
+    const res = await authCall('POST', '/sign-in/email-otp', { body: { email: 'ada@ethz.ch', otp: code } });
+    expect(res.status).toBe(200);
+    const me = await api('GET', '/me', { cookie: cookieFrom(res) });
+    expect(me.body.verified).toBe(true);
+    expect(me.body.institutions).toEqual(['ETH Zurich']);
+  });
+
+  it('only the newest code works, and a wrong one signs nobody in', async () => {
+    const first = await mailSignIn('ada@ethz.ch');
+    const second = await mailSignIn('ada@ethz.ch');
+    if (first !== second) {
+      const old = await authCall('POST', '/sign-in/email-otp', { body: { email: 'ada@ethz.ch', otp: first } });
+      expect(old.status).toBe(400);
+    }
+    const wrong = await authCall('POST', '/sign-in/email-otp', {
+      body: { email: 'ada@ethz.ch', otp: second === '000000' ? '111111' : '000000' },
+    });
+    expect(wrong.status).toBe(400);
+    expect(cookieFrom(wrong)).not.toContain('session_token=');
+  });
+
+  it('takes no name or anything else from the browser', async () => {
+    const code = await mailSignIn('ada@ethz.ch');
+    const res = await authCall('POST', '/sign-in/email-otp', { body: { email: 'ada@ethz.ch', otp: code, name: 'x' } });
+    expect(res.status).toBe(400);
+    expect(await getDb().select().from(user)).toHaveLength(0);
+  });
+
+  it('sends no code by itself, and has no way to confirm by code but signing in', async () => {
+    for (const path of ['/email-otp/send-verification-otp', '/email-otp/verify-email']) {
+      const res = await authCall('POST', path, { body: { email: 'ada@ethz.ch', type: 'sign-in', otp: '123456' } });
+      expect(res.status).toBe(404);
+    }
+  });
+
+  it('refuses a code nobody was mailed', async () => {
+    const res = await authCall('POST', '/sign-in/email-otp', { body: { email: 'ada@ethz.ch', otp: '123456' } });
+    expect(res.status).toBe(400);
+    expect(await getDb().select().from(user)).toHaveLength(0);
   });
 });
 

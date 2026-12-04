@@ -27,7 +27,7 @@ export type EventName =
   | 'password_set'
   | 'password_set_failed'
   | 'signed_out'
-  // the code from the mail (`CodeEntry`)
+  // the code from the mail, at /verify-email or in the bar (`signInWithCode`)
   | 'code_confirmed'
   | 'code_failed'
   | 'code_resent'
@@ -35,8 +35,9 @@ export type EventName =
   | 'finish_shown'
   | 'finish_step'
   | 'finish_completed'
-  // the "Confirm your email" banner across the site while a sign-up waits for its code
+  // the bar across the site while a mailed sign-in code waits, with the code field in it (`ConfirmBanner`)
   | 'confirm_banner_clicked'
+  | 'confirm_banner_signed_in'
   | 'confirm_banner_dismissed'
   // the home page's [getting started] and [onboard your agent]: opened, each step first reached (2 onwards), its
   // last button

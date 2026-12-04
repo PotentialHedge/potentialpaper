@@ -306,7 +306,7 @@ export async function signUp(email: string): Promise<string> {
   const mail = lastMailTo(email);
   const code = /\b(\d{6})\b/.exec(mail?.subject ?? '')?.[1];
   if (!code) throw new Error(`no code in mail: ${mail?.subject}`);
-  const confirmed = await authCall('POST', '/email-otp/verify-email', { body: { email, otp: code } });
+  const confirmed = await authCall('POST', '/sign-in/email-otp', { body: { email, otp: code } });
   const cookie = cookieFrom(confirmed);
   if (!cookie.includes('session_token')) throw new Error(`no session: ${confirmed.status} ${await confirmed.text()}`);
   return cookie;

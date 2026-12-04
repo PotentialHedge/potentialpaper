@@ -47,16 +47,19 @@ export function existingAccountMail(code: string, url: string): RenderedMail {
   });
 }
 
-export function magicLinkMail(url: string): RenderedMail {
+export function magicLinkMail(code: string, url: string): RenderedMail {
   return mail(url, {
-    subject: `Your ${SITE} sign-in link`,
+    subject: `${code} is your ${SITE} sign-in code`,
     title: `Sign in to ${SITE}`,
     blocks: [
-      { kind: 'p', text: `Open this link to sign in to ${SITE}. If you have no account yet, it makes one:` },
+      { kind: 'code', label: 'Sign-in code', code, plain: `Your sign-in code is ${code}.` },
+      { kind: 'p', text: 'Enter it on the page you were on, or open this link to sign in:' },
       { kind: 'link', label: 'Sign in', url },
       {
         kind: 'p',
-        text: 'It works once, for an hour. If you did not ask for it, ignore this; nothing has changed.',
+        text:
+          'If you have no account yet, either one makes it. The code and the link work for an hour, the link once. ' +
+          'If you did not ask for this, ignore it; nothing has changed.',
       },
     ],
   });

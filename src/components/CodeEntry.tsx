@@ -2,15 +2,14 @@
 
 import { track } from '@/lib/track';
 import { useEffect, useRef, useState } from 'react';
-import { authClient } from '@/lib/auth-client';
+import { signInWithCode } from '@/lib/sign-in-code';
 import { CodeInput } from './CodeInput';
 import { ui } from './ui';
 
 /**
- * The 6-digit code from a confirmation mail, checked with Better Auth
- * (`/email-otp/verify-email`), which confirms the address and signs in:
- * `/verify-email`'s `CodeForm`. A pasted or
- * autofilled code confirms by itself; typed, the last digit does too.
+ * The 6-digit code from a sign-in or confirmation mail, which signs in
+ * (`signInWithCode`): `/verify-email`'s `CodeForm`. A pasted or autofilled
+ * code is sent by itself; typed, the last digit sends it too.
  *
  * Under the button, "No mail? … send a new code" calls `resend` (the error
  * to show, or `null` once sent), then `footer`.
@@ -55,24 +54,14 @@ export function CodeEntry({
     if (busy || code.length !== 6 || !email) return;
     setBusy(true);
     setNote(null);
-    const { error } = await authClient.emailOtp.verifyEmail({ email, otp: code });
-    if (error) {
-      track('code_failed', { reason: error.code ?? String(error.status) });
-      const dead = spent || error.code === 'TOO_MANY_ATTEMPTS' || error.code === 'OTP_EXPIRED';
-      setSpent(dead);
+    const refused = await signInWithCode(email, code, spent);
+    if (refused) {
+      setSpent(refused.dead);
       setBusy(false);
       setCode(''); // ready for the next attempt, typed or pasted
-      setNote({
-        ok: false,
-        text: dead
-          ? 'That code no longer works. Send a new one below.'
-          : error.code === 'INVALID_OTP'
-            ? 'That code is not right. Check the newest mail.'
-            : (error.message ?? 'Could not confirm.'),
-      });
+      setNote({ ok: false, text: refused.dead ? 'That code no longer works. Send a new one below.' : refused.message });
       return;
     }
-    track('code_confirmed');
     onConfirmed();
   }
 
@@ -101,7 +90,7 @@ export function CodeEntry({
         aria-label="6-digit code"
       />
       <button className={ui.btn()} disabled={busy || code.length !== 6 || !email}>
-        {busy ? 'Confirming…' : 'Confirm'}
+        {busy ? 'Signing in…' : 'Sign in'}
       </button>
       {note && <div className={ui.note(note.ok)}>{note.text}</div>}
       <p className={`${ui.fine} mb-3`}>
