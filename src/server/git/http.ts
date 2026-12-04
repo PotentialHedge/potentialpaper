@@ -1,4 +1,5 @@
 import { gunzipSync } from 'node:zlib';
+import { after } from 'next/server';
 import { getDb, type Database } from '@/db';
 import { isContentHost } from '@/lib/demos';
 import { ApiError } from '../api/errors';
@@ -6,6 +7,7 @@ import { clientIp } from '../api/http';
 import { countQuietly } from '../page-analytics';
 import { authenticateGitPush, GIT_REALM } from '../auth';
 import { answerGitRequest, findRepo, type GitAddress, parseGitAddress } from '../pages/clone';
+import { refreshPages } from '../pages/refresh';
 import { lfsBatch, lfsLocks, lfsUpload } from './lfs';
 import { PACK_LIMITS } from './pack-reader';
 import { pageReceiveTarget } from './page-push';
@@ -218,10 +220,30 @@ async function receivePack(req: Request, address: GitAddress, database: Database
   if (actor instanceof Response) return actor;
   const body = await readBody(req, MAX_PUSH_BYTES);
   if (!body) return text(413, `A push can be at most ${MAX_PUSH_BYTES / 1024 / 1024} MB\n`);
-  const target = pageReceiveTarget(database, repo, actor);
+  const target = pageReceiveTarget(database, repo, actor, refreshAfterResponse());
   return new Response(streamOf(receivePackRequest(target, new PktReader(body))), {
     headers: { ...SMART, 'Content-Type': 'application/x-git-receive-pack-result' },
   });
+}
+
+/**
+ * The page refresh for a push, put off until its response has ended. The push lands while the body streams, after
+ * this handler has returned, and Next applies a route's `revalidatePath`s once the handler returns: one made later
+ * is dropped without an error, and the page kept its old HTML. Next applies those made in `after` too. Outside Next
+ * (tests that call the route themselves) there is no `after`, and the refresh runs at once, as for the SSH server.
+ */
+function refreshAfterResponse(): typeof refreshPages {
+  const waiting: Parameters<typeof refreshPages>[] = [];
+  try {
+    after(async () => {
+      for (const args of waiting) await refreshPages(...args);
+    });
+  } catch {
+    return refreshPages;
+  }
+  return async (...args) => {
+    waiting.push(args);
+  };
 }
 
 /** `PUT`: only Git LFS uploads (`lfs.ts`). */

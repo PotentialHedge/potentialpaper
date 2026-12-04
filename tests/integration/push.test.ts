@@ -5,10 +5,11 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as gitRoute from '@/app/git/[...path]/route';
 import { getDb } from '@/db';
-import { accounts, authorClaims, pageCurrent, pageRevisions, type TokenScope } from '@/db/schema';
+import { accounts, authorClaims, pageCurrent, pageRevisions, pages, type TokenScope } from '@/db/schema';
+import { paperPath } from '@/lib/paper-ids';
 import { clonePath } from '@/server/pages/clone';
 import { commitPage, SYSTEM_ACTOR } from '@/server/pages/commit';
 import { gitIdentity } from '@/server/pages/receive';
@@ -21,6 +22,27 @@ import { closePool, resetDatabase } from './helpers';
  * `git push` over HTTP, with stock git against the route in this process: token auth, the pack (thin, with
  * deltas), `receiveCommits`' refusals as git prints them, and the page as the site shows it afterwards.
  */
+
+/**
+ * Next's handling of a route's revalidations, as much as a push meets: a `revalidatePath` takes effect if it is made
+ * before the handler returns its response, or in an `after` task; one made in between, while the body streams, is
+ * dropped without an error, as Next drops it.
+ */
+const next = vi.hoisted(() => ({
+  pending: [] as string[],
+  applied: [] as string[],
+  tasks: [] as (() => Promise<unknown>)[],
+  /** The last request's `after` tasks, done. */
+  idle: Promise.resolve(),
+  apply() {
+    this.applied.push(...this.pending.splice(0));
+  },
+}));
+vi.mock('next/cache', () => ({ revalidatePath: (path: string) => void next.pending.push(path) }));
+vi.mock('next/server', async (original) => ({
+  ...(await original<typeof import('next/server')>()),
+  after: (task: () => Promise<unknown>) => void next.tasks.push(task),
+}));
 
 beforeEach(resetDatabase);
 afterAll(closePool);
@@ -71,10 +93,19 @@ beforeAll(async () => {
       headers,
       ...(req.method === 'POST' ? { body: Buffer.concat(chunks) } : {}),
     });
+    let finish!: () => void;
+    next.idle = new Promise((resolve) => (finish = resolve));
     const response = await (req.method === 'POST' ? gitRoute.POST(request) : gitRoute.GET(request));
+    next.apply();
     res.writeHead(response.status, Object.fromEntries(response.headers));
     if (response.body) for await (const chunk of response.body) res.write(chunk);
+    next.pending.length = 0;
     res.end();
+    for (const task of next.tasks.splice(0)) {
+      await task();
+      next.apply();
+    }
+    finish();
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -179,6 +210,18 @@ describe('git push over HTTPS', () => {
     const again = await cloneAs(id, null);
     expect(git(['rev-parse', 'HEAD'], again)).toBe(third);
     git(['fsck', '--full', '--strict', '--no-dangling'], again);
+  });
+
+  it("refreshes the paper's pages once the push has answered", async () => {
+    const { paperId, id } = await newPaper();
+    const { actor, token } = await newPusher();
+    const clone = await cloneAs(id, token, (await gitIdentity(paperId, actor)).name);
+    commit(clone, { 'community/20-summary.md': '# Summary\n\nShort.\n' });
+    next.applied.length = 0;
+    expect(await push(clone)).toMatchObject({ ok: true });
+    await next.idle;
+    const [{ shortId }] = await getDb().select({ shortId: pages.shortId }).from(pages).where(eq(pages.id, paperId));
+    expect(next.applied).toEqual(expect.arrayContaining([paperPath(id), `/s/${shortId}`]));
   });
 
   it('refuses a wrong identity, saying what to set', async () => {

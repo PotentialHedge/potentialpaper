@@ -16,7 +16,9 @@ import type { Reader } from './repo';
  * has happened by now.
  *
  * `revalidatePath` only works inside a Next request. Outside one (the SSH server, scripts) the app is asked to
- * do it (`revalidateInApp`), when `APP_INTERNAL_URL` says where it is; tests have none.
+ * do it (`revalidateInApp`), when `APP_INTERNAL_URL` says where it is; tests have none. Inside one, it must be called
+ * before the route answers or in `after`: Next applies a route's revalidations when its handler returns, and drops,
+ * silently, any made while the response body streams (a git push over HTTP, `git/http.ts`).
  */
 export async function refreshPaperPages(identifiers: readonly PaperId[]): Promise<void> {
   await refreshPaths(await paperPaths(getDb(), identifiers));
