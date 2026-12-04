@@ -3,9 +3,9 @@
 import { track } from '@/lib/track';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CodeInput } from './CodeInput';
-import { clearPending, parsePending, readPendingRaw, subscribePending } from '@/lib/pending-confirmation';
+import { clearPending, usePending } from '@/lib/pending-confirmation';
 import { authHref, VERIFY_EMAIL } from '@/lib/return-to';
 import { signInWithCode } from '@/lib/sign-in-code';
 
@@ -34,8 +34,7 @@ export function ConfirmBanner({ signedIn, onSignedIn }: { signedIn: boolean; onS
   const pathname = usePathname();
   const router = useRouter();
   // Nothing on the server, so the first client render matches it.
-  const raw = useSyncExternalStore(subscribePending, readPendingRaw, () => null);
-  const pending = useMemo(() => parsePending(raw), [raw]);
+  const pending = usePending();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<{ dead: boolean; message: string } | null>(null);

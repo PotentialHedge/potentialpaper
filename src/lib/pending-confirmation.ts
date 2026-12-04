@@ -10,6 +10,8 @@
  * banner.
  */
 
+import { useMemo, useSyncExternalStore } from 'react';
+
 const KEY = 'pending_confirmation';
 const TTL_MS = 60 * 60 * 1000;
 
@@ -101,4 +103,13 @@ export function clearPending(): void {
   } catch {
     // Nothing to clear.
   }
+}
+
+/**
+ * The pending address, in a component: `null` on the server and in the first client render (so it matches the
+ * server's HTML), then whatever this browser holds, following every change and the expiry.
+ */
+export function usePending(): PendingConfirmation | null {
+  const raw = useSyncExternalStore(subscribePending, readPendingRaw, () => null);
+  return useMemo(() => parsePending(raw), [raw]);
 }

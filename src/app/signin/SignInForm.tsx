@@ -7,7 +7,7 @@ import { ui } from '@/components/ui';
 import { authClient } from '@/lib/auth-client';
 import { DOMAIN_NOT_LISTED, emailDomain, hasSubaddress, SUBADDRESS_REFUSED } from '@/lib/email-address';
 import { setPasswordPath } from '@/lib/links';
-import { rememberPending } from '@/lib/pending-confirmation';
+import { rememberPending, usePending } from '@/lib/pending-confirmation';
 import { authHref, VERIFY_EMAIL } from '@/lib/return-to';
 
 /**
@@ -43,6 +43,15 @@ export function SignInForm({ next }: { next: string }) {
   const [withPassword, setWithPassword] = useState(false);
   const emailField = useRef<HTMLInputElement>(null);
   const passwordField = useRef<HTMLInputElement>(null);
+  const pending = usePending();
+  // Set when this form itself sends a code and goes on to its page, so the effect below doesn't go too.
+  const leaving = useRef(false);
+
+  // A code already mailed from this browser and not yet used: back to its page rather than a fresh start.
+  // ("Start again" there clears it first, so that still lands here.)
+  useEffect(() => {
+    if (pending && !leaving.current) router.replace(authHref(VERIFY_EMAIL, next, { email: pending.email }));
+  }, [pending, next, router]);
 
   // Asked for by "Use a password": focus the field. Filled by a password
   // manager: leave the focus where it is.
@@ -79,6 +88,7 @@ export function SignInForm({ next }: { next: string }) {
     }
     track('signin_link_requested');
     // On to the code, which is in the same mail; the bar across the site keeps it if they browse on.
+    leaving.current = true;
     rememberPending({ email: address, next });
     router.push(authHref(VERIFY_EMAIL, next, { email: address }));
   }
@@ -121,6 +131,7 @@ export function SignInForm({ next }: { next: string }) {
           setBusy(false);
           track('signin_failed', { reason: error.code ?? String(error.status) });
           if (error.code === 'EMAIL_NOT_VERIFIED') {
+            leaving.current = true;
             rememberPending({ email: address, next });
             router.push(authHref(VERIFY_EMAIL, next, { email: address, resent: '1' }));
             return;
