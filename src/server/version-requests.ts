@@ -114,17 +114,17 @@ async function mailAdmins(requestId: string, database: Database): Promise<void> 
     .innerJoin(accounts, eq(accounts.id, versionRequests.accountId))
     .where(eq(versionRequests.id, requestId));
   if (!request) return;
-  const titles = await database
-    .select({ id: papers.id, title: papers.title })
-    .from(papers)
-    .where(inArray(papers.id, [request.duplicateId, request.survivorId]));
-  const titleOf = (id: string) => titles.find((t) => t.id === id)?.title ?? '';
+  const [added, into] = await Promise.all([
+    paperTextOf(request.duplicateId, database),
+    paperTextOf(request.survivorId, database),
+  ]);
+  if (!added || !into) return;
   const base = siteUrl();
   const mail = versionRequestMail({
     handle: request.handle,
     identifier: request.identifier,
-    added: { title: titleOf(request.duplicateId), url: `${base}${await pathOf(request.duplicateId, database)}` },
-    into: { title: titleOf(request.survivorId), url: `${base}${await pathOf(request.survivorId, database)}` },
+    added: { ...added, url: `${base}${await pathOf(request.duplicateId, database)}` },
+    into: { ...into, url: `${base}${await pathOf(request.survivorId, database)}` },
     probability: request.probability,
     requestId,
   });

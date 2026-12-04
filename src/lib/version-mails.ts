@@ -1,7 +1,29 @@
-import { renderMail, type RenderedMail } from './mail-html';
+import { renderMail, type MailBlock, type RenderedMail } from './mail-html';
+
+/** One side of a request, as the admin compares it: what the same-paper check read. */
+export interface VersionMailPaper {
+  title: string;
+  url: string;
+  /** `null` while the paper is under review (its authors are private then); `[]` when none are known. */
+  authors: readonly string[] | null;
+  abstract: string | null;
+}
 
 function short(title: string): string {
   return title.length > 90 ? `${title.slice(0, 89).trimEnd()}…` : title;
+}
+
+function authorLine(authors: readonly string[] | null): string {
+  if (authors === null) return 'Authors hidden while under review.';
+  return authors.length ? authors.join(', ') : 'No authors known.';
+}
+
+/** A paper's title, authors and abstract, so the two can be compared in the mail itself. */
+function paperBlocks(heading: string, paper: VersionMailPaper): MailBlock[] {
+  return [
+    { kind: 'p', text: `${heading}: “${paper.title}”\n${authorLine(paper.authors)}` },
+    { kind: 'quote', text: paper.abstract?.trim() || 'No abstract.' },
+  ];
 }
 
 /**
@@ -11,8 +33,8 @@ function short(title: string): string {
 export function versionRequestMail(m: {
   handle: string;
   identifier: string;
-  added: { title: string; url: string };
-  into: { title: string; url: string };
+  added: VersionMailPaper;
+  into: VersionMailPaper;
   /** The model's probability that they are the same paper, or `null` if it gave none. */
   probability: number | null;
   requestId: string;
@@ -29,9 +51,11 @@ export function versionRequestMail(m: {
     blocks: [
       {
         kind: 'p',
-        text: `@${m.handle} added ${m.identifier}, “${m.added.title}”, as a version of this paper. ${score} Until you decide, it has its own page.`,
+        text: `@${m.handle} added ${m.identifier} as a version of this paper. ${score} Until you decide, it has its own page. Both, as the check read them:`,
       },
+      ...paperBlocks(`Added, ${m.identifier}`, m.added),
       { kind: 'link', label: `Open ${m.identifier}`, url: m.added.url },
+      ...paperBlocks('The paper', m.into),
       { kind: 'link', label: 'Open the paper', url: m.into.url },
       {
         kind: 'p',
