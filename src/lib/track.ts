@@ -38,7 +38,6 @@ export type EventName =
   // the bar across the site while a mailed sign-in code waits, with the code field in it (`ConfirmBanner`)
   | 'confirm_banner_clicked'
   | 'confirm_banner_signed_in'
-  | 'confirm_banner_dismissed'
   // the home page's [getting started] and [onboard your agent]: opened, each step first reached (2 onwards), its
   // last button
   | 'tutorial_opened'

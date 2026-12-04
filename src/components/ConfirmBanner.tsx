@@ -11,6 +11,8 @@ import { signInWithCode } from '@/lib/sign-in-code';
 
 const AUTH_PAGES = ['/signin', VERIFY_EMAIL];
 
+const link = 'text-accent underline';
+
 /** Whether this browser has a session now: asked when another tab may have signed in. */
 async function hasSession(): Promise<boolean> {
   const res = await fetch('/api/v1/viewer', { cache: 'no-store' }).catch(() => null);
@@ -20,8 +22,9 @@ async function hasSession(): Promise<boolean> {
 
 /**
  * A bar across the site while a mailed sign-in code waits, with the code field in it, so waiting for the mail
- * never means waiting on a page: the code goes in wherever the person is. Read from this browser's storage after
- * mount; gone once anyone is signed in.
+ * never means waiting on a page: the code goes in wherever the person is, or on the full sign-in page it links
+ * to (new code, other address). Read from this browser's storage after mount. It can't be dismissed: it goes
+ * once anyone is signed in, or when the code expires (`subscribePending` wakes it then).
  *
  * Signing in elsewhere in this browser (the mail's link, opened in another tab) resolves it too: that tab clears the
  * pending address, and this one, hearing that or coming back into view, asks whether it has a session now, then
@@ -93,14 +96,19 @@ export function ConfirmBanner({ signedIn, onSignedIn }: { signedIn: boolean; onS
     router.refresh();
   }
 
-  const codePage = authHref(VERIFY_EMAIL, pending.next || pathname, { email: pending.email });
-  // Wide: one line, text, boxes, any refusal, ×. Narrow: the text and × on a line, the boxes under it.
+  // Back here once signed in. (Rendered only after mount, so `window` is there.)
+  const codePage = authHref(VERIFY_EMAIL, `${pathname}${window.location.search}`, { email: pending.email });
+  // Wide: one line, the text (with the page's link), boxes, any refusal. Narrow: the text, then the boxes under it.
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-rule bg-highlight px-6 py-2 font-sans text-[13px] narrow:px-4">
-      <span className="narrow:flex-1">
-        Signing in as <b className="break-all">{pending.email}</b>: enter the code we emailed you.
+      <span className="narrow:basis-full">
+        Signing in as <b className="break-all">{pending.email}</b>: enter the code we emailed you, or{' '}
+        <Link href={codePage} className={link} onClick={() => track('confirm_banner_clicked')}>
+          go to the sign-in page
+        </Link>
+        .
       </span>
-      <form ref={form} onSubmit={submit} className="flex items-center gap-x-3 narrow:order-1 narrow:basis-full">
+      <form ref={form} onSubmit={submit} className="flex items-center gap-x-3 narrow:order-1">
         <CodeInput
           ref={input}
           value={code}
@@ -116,23 +124,12 @@ export function ConfirmBanner({ signedIn, onSignedIn }: { signedIn: boolean; onS
         <span className="text-down narrow:order-2 narrow:basis-full">
           {refusal.message}{' '}
           {refusal.dead && (
-            <Link href={codePage} className="font-semibold">
+            <Link href={codePage} className={link}>
               new code
             </Link>
           )}
         </span>
       )}
-      <span className="flex-1 narrow:hidden" />
-      <button
-        className="cursor-pointer text-lg leading-none text-faint"
-        onClick={() => {
-          clearPending();
-          track('confirm_banner_dismissed');
-        }}
-        aria-label="dismiss"
-      >
-        ×
-      </button>
     </div>
   );
 }

@@ -22,14 +22,40 @@ export interface PendingConfirmation {
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
 
-/** For `useSyncExternalStore`: every change to the pending address, in any tab. */
+/**
+ * For `useSyncExternalStore`: every change to the pending address, in any tab, and its expiry, which no
+ * event announces: a timer wakes the subscriber when the stored code's hour is up.
+ */
 export function subscribePending(onChange: () => void): () => void {
-  listeners.add(onChange);
-  window.addEventListener('storage', onChange);
-  return () => {
-    listeners.delete(onChange);
-    window.removeEventListener('storage', onChange);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const armExpiry = () => {
+    clearTimeout(timer);
+    const left = msLeft();
+    if (left !== null) timer = setTimeout(changed, left + 50);
   };
+  const changed = () => {
+    armExpiry();
+    onChange();
+  };
+  listeners.add(changed);
+  window.addEventListener('storage', changed);
+  armExpiry();
+  return () => {
+    clearTimeout(timer);
+    listeners.delete(changed);
+    window.removeEventListener('storage', changed);
+  };
+}
+
+/** How long the stored code has left, or `null` when there is none. */
+function msLeft(): number | null {
+  try {
+    const raw = window.localStorage.getItem(KEY);
+    const at = raw ? (JSON.parse(raw) as { at?: unknown }).at : undefined;
+    return typeof at === 'number' ? Math.max(0, at + TTL_MS - Date.now()) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
