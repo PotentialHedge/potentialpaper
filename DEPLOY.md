@@ -122,6 +122,11 @@ restic dump --tag env latest <path of .env.production>        # the settings, as
 - **Paper pages are cached at the edge** at their short address (`/s/<n>`), by path alone, HTML only: RSC requests
   and `?v=` pass through. A commit's refresh purges them by prefix (`server/pages/edge-purge.ts`), with
   `CLOUDFLARE_PURGE_TOKEN` in `.env.production`, a token for cache purge on this zone only.
+- **Signed-out pages are cached at the edge too**, by Cloudflare cache rules that set the edge TTL themselves (the
+  pages send `no-store`), HTML only, never with an `Authorization` header: a change's diff (`/diff/`) a day, for
+  everyone, as a commit never changes; `/signin` and `/welcome` an hour, and the home page (no query) a minute, only
+  for requests with no cookies at all. Smart Tiered Cache is on, so a page one Cloudflare location fetched serves the
+  others without another render. The rules live only in Cloudflare (zone `potentialpaper.com`, Caching → Cache Rules).
 - **The edge-cache purge is not optional.** Cloudflare caches whole pages. They name the old build's scripts,
   which the new container no longer serves, so cached pages break until the cache is purged.
 
