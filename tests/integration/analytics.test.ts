@@ -46,7 +46,7 @@ describe('GET /analytics', () => {
     expect(res.body.days).toHaveLength(ANALYTICS_DAYS);
   });
 
-  it('counts views, git and time by day, each visitor once a day', async () => {
+  it('counts views, git, time and demos by day, each visitor once a day', async () => {
     const id = await paper();
     const cookie = await author(id);
     const headers = { 'cf-connecting-ip': '203.0.113.1' };
@@ -60,6 +60,13 @@ describe('GET /analytics', () => {
     expect((await time(75)).status).toBe(204);
     await time(5);
     expect((await api('POST', '/views/time', { text: 'nonsense', headers })).status).toBe(400);
+    const demo = (event: string, ip = '203.0.113.1') =>
+      api('POST', '/views/demo', { text: JSON.stringify({ page: id, event }), headers: { 'cf-connecting-ip': ip } });
+    expect((await demo('shown')).status).toBe(204);
+    await demo('shown');
+    await demo('shown', '203.0.113.2');
+    await demo('used');
+    expect((await demo('clicked')).status).toBe(400);
 
     const { body } = await api('GET', `/analytics?page=${id}`, { cookie });
     const day = body.days.find((d: { day: string }) => d.day === today());
@@ -70,6 +77,8 @@ describe('GET /analytics', () => {
       git: 1,
       bots: 0,
       botSources: { ai: 0, assistant: 0, other: 0, search: 0 },
+      demoShown: 2,
+      demoUsed: 1,
     });
     expect(body.totalViews).toBe(2);
     // 75 s is the 1–2 min bucket; the second report of the day is not counted.
