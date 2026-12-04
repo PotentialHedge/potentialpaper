@@ -95,7 +95,10 @@ export const METHOD_DOCS: Record<keyof typeof HOST_METHODS, { call: string; does
     call: 'pp.ui.setPath(path)',
     does: "On your own page, the rest of its address after the page's id (`surface.path`), replaced in the address bar without a reload, so a view can be shared.",
   },
-  'ui.openUrl': { call: 'pp.ui.openUrl(url)', does: 'Open an http(s) address in a new tab.' },
+  'ui.openUrl': {
+    call: 'pp.ui.openUrl(url)',
+    does: "Open an http(s) address: in a new tab, or, for a page of this site and called on the reader's click, in place.",
+  },
   'ui.close': { call: 'pp.ui.close()', does: "A row command's popover: close it, as when you're done with its form." },
 };
 

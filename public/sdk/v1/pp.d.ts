@@ -421,7 +421,7 @@ declare namespace PP {
       /** Size the frame yourself; this turns off the automatic sizing to your body's height. */
       setHeight(height: number): Promise<void>;
       autoHeight(on?: boolean): void;
-      /** Open an http(s) address in a new tab. */
+      /** Open an http(s) address in a new tab; a page of this site, asked on the reader's click, opens in place. */
       openUrl(url: string): Promise<void>;
       /**
        * On your own page, set the rest of its address after the page's id (`surface.path`) without a reload, so the

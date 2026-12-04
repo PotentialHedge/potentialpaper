@@ -404,6 +404,68 @@ export async function venueScoreStats(pageId: string, database: Database = getDb
   });
 }
 
+/** How a venue's decisions went by score: for its first score field, accepted and rejected in each band of means. */
+export interface VenueAcceptance {
+  venue: { id: string; name: string };
+  label: string;
+  bands: { lo: number; hi: number; accepted: number; rejected: number }[];
+}
+
+/** A band's width for a scale `span` wide: the smallest round width that cuts it into at most ten. */
+export function bandWidth(span: number): number {
+  return [0.25, 0.5, 1, 2, 5, 10, 25, 50, 100].find((w) => span / w <= 10) ?? span / 10;
+}
+
+/**
+ * Accepted and rejected submissions per band of their mean on the venue's first score field (usually the overall
+ * rating), per venue the scope's papers went to, from `scope_stats`. Only venues whose decisions are out, which is
+ * all `plugins.venueStats.hideUntil` ever holds back to. A desk rejection counts as rejected, as in the
+ * statistics; withdrawn and undecided submissions are left out. The last band is closed at the scale's top.
+ */
+export async function venueAcceptance(pageId: string, database: Database = getDb()): Promise<VenueAcceptance[]> {
+  const { rows: fields } = await database.execute<{
+    venue_id: string;
+    venue_name: string | null;
+    field: string;
+    label: string;
+    lo: number;
+    hi: number;
+  }>(sql`
+    select distinct on (st.venue_id) st.venue_id, v.name as venue_name, st.field, st.label,
+           coalesce(st.min, floor(st.values[1])) as lo, coalesce(st.max, ceil(st.values[st.count])) as hi
+      from scope_stats st
+      left join venues v on v.id = st.venue_id
+     where st.scope_page_id = ${pageId} and st.decisions_out and st.count > 0
+       and (st.by_status -> 'accepted' ->> 'count')::int > 0
+     order by st.venue_id, st.position
+  `);
+  const out: VenueAcceptance[] = [];
+  for (const f of fields) {
+    const lo = Number(f.lo);
+    const hi = Number(f.hi);
+    if (!(hi > lo)) continue;
+    const width = bandWidth(hi - lo);
+    const count = Math.ceil((hi - lo) / width - 1e-9);
+    const { rows } = await database.execute<{ outcome: string; band: number; n: number }>(sql`
+      select g.key as outcome,
+             least(${count - 1}, greatest(0, floor((x::float8 - ${lo}) / ${width})))::int as band, count(*)::int as n
+        from scope_stats st, jsonb_each(st.by_status) g, jsonb_array_elements_text(g.value -> 'values') x
+       where st.scope_page_id = ${pageId} and st.venue_id = ${f.venue_id} and st.field = ${f.field}
+         and g.key in ('accepted', 'rejected')
+       group by 1, 2
+    `);
+    const bands = Array.from({ length: count }, (_, i) => ({
+      lo: lo + i * width,
+      hi: Math.min(hi, lo + (i + 1) * width),
+      accepted: 0,
+      rejected: 0,
+    }));
+    for (const row of rows) bands[row.band][row.outcome as 'accepted' | 'rejected'] += row.n;
+    out.push({ venue: { id: f.venue_id, name: f.venue_name ?? f.venue_id }, label: f.label, bands });
+  }
+  return out;
+}
+
 export function isVenueStatus(value: string): value is VenueStatus {
   return (VENUE_STATUSES as readonly string[]).includes(value);
 }

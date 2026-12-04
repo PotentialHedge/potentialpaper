@@ -25,7 +25,7 @@ import {
   scopeStatsConsumer,
   venuePagesOf,
 } from '@/server/scope-stats';
-import { syncVenuePages, VENUES_BOT, venueScoreStats } from '@/server/venue-pages';
+import { syncVenuePages, venueAcceptance, VENUES_BOT, venueScoreStats } from '@/server/venue-pages';
 import { api, closePool, ORIGIN, resetDatabase, submittedVersion, venueWithForms } from './helpers';
 
 /**
@@ -219,6 +219,15 @@ describe('scope statistics (A)', () => {
     expect(panel[0].split.accepted).toMatchObject({ count: 1, median: 7 });
     expect(panel[0].split.rejected).toMatchObject({ count: 1, median: 3 });
     expect(panel[0].split.pending.counts.reduce((a, b) => a + b, 0)).toBe(1);
+    // The Decisions panel: accepted and rejected by band of the rating, 0 to 10 in bands of 1.
+    const [acceptance] = await venueAcceptance(edition.id);
+    expect(acceptance.label).toBe('Rating');
+    expect(acceptance.bands).toHaveLength(10);
+    expect(acceptance.bands[7]).toEqual({ lo: 7, hi: 8, accepted: 1, rejected: 0 });
+    expect(acceptance.bands[3]).toEqual({ lo: 3, hi: 4, accepted: 0, rejected: 1 });
+    expect(acceptance.bands.reduce((n, b) => n + b.accepted + b.rejected, 0)).toBe(2);
+    // ICLR 2026 has only a withdrawal: no decisions to show for it on the series.
+    expect((await venueAcceptance(series.id)).map((a) => a.venue.id)).toEqual([ICLR_2027]);
     expect((await venueScoreStats(series.id)).map((f) => f.venue.id)).toEqual([
       ICLR_2027,
       ICLR_2027,
