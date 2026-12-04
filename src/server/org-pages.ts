@@ -275,11 +275,10 @@ export async function syncOrgPages(
 ): Promise<OrgSyncReport> {
   const database = options.database ?? getDb();
   const listed = await allInstitutionDomains(database);
-  const institutions = institutionsOf(listed, rorIds());
   const report: OrgSyncReport = { written: [], unknown: [] };
   let chosen: Institution[];
   if (options.all) {
-    chosen = institutions;
+    chosen = institutionsOf(listed, rorIds());
   } else {
     const names = new Set<string>();
     for (const domain of options.domains ?? (await domainsInUse(database))) {
@@ -287,7 +286,9 @@ export async function syncOrgPages(
       if (name) names.add(name);
       else if (options.domains) report.unknown.push(domain);
     }
-    chosen = institutions.filter((institution) => names.has(institution.name));
+    // Only the chosen institutions' domains: grouping the whole list takes over 100 ms, which a confirmed address
+    // (`ensureOrgPageFor`, one domain) would pay for nothing.
+    chosen = institutionsOf(new Map([...listed].filter(([, name]) => names.has(name))), rorIds());
   }
   if (chosen.length === 0) return report;
   chosen.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
