@@ -215,8 +215,8 @@ function Demos({ days }: { days: PageAnalytics['days'] }) {
       ) : (
         <>
           <p className="font-sans text-sm">
-            <span className="font-mono">{n(shown)}</span> saw a demo · <span className="font-mono">{n(used)}</span>{' '}
-            used one{shown > 0 && ` (${Math.round((100 * used) / shown)}%)`}
+            <span className="font-mono">{n(shown)}</span> saw a demo · <span className="font-mono">{n(used)}</span> used
+            one{shown > 0 && ` (${Math.round((100 * used) / shown)}%)`}
           </p>
           <figure className="mt-3">
             <Bars

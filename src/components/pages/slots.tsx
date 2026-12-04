@@ -88,7 +88,14 @@ function OwnFacts({ kind, own, address }: KindPanelProps) {
 
 export const KIND_PANELS: Record<KeyedKind, Record<string, ComponentType<KindPanelProps>>> = {
   // Its editions, its review scores, its submissions by status.
-  venue: { ...COMMON, about: VenueAbout, editions: VenueEditions, decisions: VenueDecisions, scores: VenueScores, papers: VenuePapers },
+  venue: {
+    ...COMMON,
+    about: VenueAbout,
+    editions: VenueEditions,
+    decisions: VenueDecisions,
+    scores: VenueScores,
+    papers: VenuePapers,
+  },
   // Its article, then what is in it: its subcategories and its other pages, as a Wikipedia category lists them.
   category: { ...COMMON, about: CategoryAbout, members: CategoryMembers, facts: OwnFacts },
   // Where it sits, its departments and labs, the people who show it as their institution, its venues, and
