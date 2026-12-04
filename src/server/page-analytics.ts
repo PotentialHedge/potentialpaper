@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { getDb, type Database } from '@/db';
 import { BOT_SOURCES, type BotSource } from '@/lib/bot-sources';
+import type { DemoEvent } from '@/lib/demos';
 import { pageSummaries } from './plugins/pages';
 import { hmacOf, type Viewer, who } from './view-counter';
 
@@ -33,6 +34,11 @@ const INSTITUTION_MONTHS = 12;
 
 /** Counted here (`countQuietly`); `bots` is pulled from Cloudflare (`bot-views.ts`). */
 export type Metric = 'views' | 'git';
+
+/** A reader had one of the page's demos on screen, or used one (`DemoEvent`): each visitor once a day per page. */
+export function countDemo(pageId: string, event: DemoEvent, viewer: Viewer, now = new Date()): Promise<boolean> {
+  return countDaily(pageId, `demo_${event}`, `demo_${event}`, viewer, now);
+}
 
 function utcDay(at: Date): string {
   return at.toISOString().slice(0, 10);
@@ -120,7 +126,16 @@ export async function countInstitution(
 
 export interface PageAnalytics {
   /** The last `ANALYTICS_DAYS` days, oldest first, every day there even with nothing. */
-  days: { day: string; views: number; git: number; bots: number; botSources: Record<BotSource, number> }[];
+  days: {
+    day: string;
+    views: number;
+    git: number;
+    bots: number;
+    botSources: Record<BotSource, number>;
+    /** Visitors who had a demo on screen, and who used one (`countDemo`). */
+    demoShown: number;
+    demoUsed: number;
+  }[];
   /** Unique visitors since the page began counting. */
   totalViews: number;
   /** Visitors by how long they kept the page open, over the same days, as `TIME_BUCKETS`. */
@@ -171,6 +186,8 @@ export async function pageAnalytics(
       views: 0,
       git: 0,
       bots: 0,
+      demoShown: 0,
+      demoUsed: 0,
       botSources: Object.fromEntries(BOT_SOURCES.map((b) => [b, 0])) as Record<BotSource, number>,
     });
   }
@@ -180,6 +197,8 @@ export async function pageAnalytics(
     const n = Number(row.count);
     if (row.metric.startsWith('time:')) time[Number(row.metric.slice(5))] += n;
     else if (entry && (row.metric === 'views' || row.metric === 'git')) entry[row.metric] += n;
+    else if (entry && row.metric === 'demo_shown') entry.demoShown += n;
+    else if (entry && row.metric === 'demo_used') entry.demoUsed += n;
     else if (entry && row.metric.startsWith('bots:')) {
       const source = row.metric.slice(5) as BotSource;
       if (source in entry.botSources) entry.botSources[source] += n;

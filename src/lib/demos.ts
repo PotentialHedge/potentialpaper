@@ -22,6 +22,13 @@ export const CONTENT_HOSTNAME = content.hostname;
 /** Every host under the content domain, as a CSP source. */
 export const CONTENT_SOURCE = `${content.protocol}//*.${content.host}`;
 
+/**
+ * What a reader did with a paper's demos, for its analytics (`components/paper/DemoFrames.tsx`): had one on screen,
+ * or used one (clicked or typed into it, or put it full screen). Counted per page, whichever demo it was.
+ */
+export const DEMO_EVENTS = ['shown', 'used'] as const;
+export type DemoEvent = (typeof DEMO_EVENTS)[number];
+
 /** A snapshot's id: a hash of its file list, so the same files always get the same address. */
 const SNAPSHOT_ID = /^[0-9a-f]{32}$/;
 

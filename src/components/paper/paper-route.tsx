@@ -302,7 +302,7 @@ export async function PaperRoute({ scheme, segments }: { scheme: PaperScheme; se
           }}
         />
       }
-      after={<DemoFrames />}
+      after={<DemoFrames pageId={paper.id} />}
     />
   );
 }

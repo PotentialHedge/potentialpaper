@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect } from 'react';
-import { DEMO_HEIGHT_MESSAGE, demoOfHost, MAX_DEMO_HEIGHT, MIN_DEMO_HEIGHT } from '@/lib/demos';
+import { type DemoEvent, DEMO_HEIGHT_MESSAGE, demoOfHost, MAX_DEMO_HEIGHT, MIN_DEMO_HEIGHT } from '@/lib/demos';
+import { track } from '@/lib/track';
 
 /**
  * Runs the demos in rendered Markdown (`server/pages/markdown.ts` writes each as a frame without a `src`).
@@ -9,11 +10,46 @@ import { DEMO_HEIGHT_MESSAGE, demoOfHost, MAX_DEMO_HEIGHT, MIN_DEMO_HEIGHT } fro
  * `loading="lazy"` starts a frame more than a screen away, which is every demo on a short page. Each
  * frame then takes the height its page reports (growing at once, shrinking once the reader lets go of it), and the
  * caption's button puts it full screen.
+ *
+ * Also counts, once a page view each, a demo on screen and a demo used (`report`), for the page's analytics.
  */
-export function DemoFrames() {
+export function DemoFrames({ pageId }: { pageId: string }) {
   useEffect(() => {
     const frames = [...document.querySelectorAll<HTMLIFrameElement>('iframe.demo-frame[data-src]')];
     if (frames.length === 0) return;
+
+    // Whichever demo it was: the server counts each visitor once a day per page (`POST /api/v1/views/demo`).
+    const reported = new Set<DemoEvent>();
+    function report(event: DemoEvent) {
+      if (reported.has(event)) return;
+      reported.add(event);
+      track(event === 'shown' ? 'demo_shown' : 'demo_used');
+      try {
+        navigator.sendBeacon('/api/v1/views/demo', JSON.stringify({ page: pageId, event }));
+      } catch {
+        // No beacon: not counted.
+      }
+    }
+    // On screen: half of a frame in view.
+    const seen = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          report('shown');
+          seen.disconnect();
+        }
+      },
+      { threshold: 0.5 },
+    );
+    for (const frame of frames) seen.observe(frame);
+    // Used: the demo is another site's page, so what happens in it is not seen from here, but a click or a key into
+    // it takes focus from this window to the frame.
+    function onBlur() {
+      setTimeout(() => {
+        const active = document.activeElement;
+        if (active instanceof HTMLIFrameElement && frames.includes(active)) report('used');
+      }, 0);
+    }
+    window.addEventListener('blur', onBlur);
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -126,12 +162,15 @@ export function DemoFrames() {
       const frame = button.closest('figure.demo')?.querySelector<HTMLIFrameElement>('iframe.demo-frame');
       if (!frame) return;
       if (!frame.src && frame.dataset.src) frame.src = frame.dataset.src;
+      report('used');
       void frame.requestFullscreen?.();
     }
     document.addEventListener('click', onClick);
 
     return () => {
       observer.disconnect();
+      seen.disconnect();
+      window.removeEventListener('blur', onBlur);
       window.removeEventListener('message', onMessage);
       for (const frame of frames) {
         frame.removeEventListener('pointerenter', hover);
@@ -140,6 +179,6 @@ export function DemoFrames() {
       }
       document.removeEventListener('click', onClick);
     };
-  }, []);
+  }, [pageId]);
   return null;
 }

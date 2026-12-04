@@ -109,7 +109,7 @@ import {
   categoryOverview,
 } from '../category-pages';
 import { countTransition, countView, MIN_SHOWN_VIEWS, transitionCounts } from '../view-counter';
-import { countInstitution, countTime, pageAnalytics } from '../page-analytics';
+import { countDemo, countInstitution, countTime, pageAnalytics } from '../page-analytics';
 import { ApiError } from './errors';
 import {
   clientIp,
@@ -684,6 +684,21 @@ export const postViewTime = route(async (req) => {
   if (!body.success) throw new ApiError(400, 'validation_error', 'expected { page, seconds }');
   const { page, seconds } = body.data;
   await countTime(page, seconds, { accountId: principal?.account.id, ip: clientIp(req) });
+  return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+});
+
+/** A reader had one of the page's demos on screen, or used one (`navigator.sendBeacon`, so the body may come as text). */
+export const postViewDemo = route(async (req) => {
+  const principal = await authenticate(req);
+  let raw: unknown = null;
+  try {
+    raw = JSON.parse(await req.text());
+  } catch {
+    // Not JSON: refused below.
+  }
+  const body = S.ViewDemoBody.safeParse(raw);
+  if (!body.success) throw new ApiError(400, 'validation_error', "expected { page, event: 'shown' | 'used' }");
+  await countDemo(body.data.page, body.data.event, { accountId: principal?.account.id, ip: clientIp(req) });
   return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
 });
 
