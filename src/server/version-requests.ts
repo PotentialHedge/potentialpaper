@@ -126,7 +126,7 @@ async function mailAdmins(requestId: string, database: Database): Promise<void> 
     added: { ...added, url: `${base}${await pathOf(request.duplicateId, database)}` },
     into: { ...into, url: `${base}${await pathOf(request.survivorId, database)}` },
     probability: request.probability,
-    requestId,
+    decideUrl: `${base}${versionRequestPath(requestId)}`,
   });
   for (const to of adminAddresses()) await sendMail({ to, ...mail });
 }
@@ -154,6 +154,38 @@ export async function pendingVersionRequests(database: Database = getDb()) {
       : [];
   const titleOf = (id: string) => titles.find((t) => t.id === id)?.title ?? '';
   return rows.map((r) => ({ ...r, added: titleOf(r.duplicateId), into: titleOf(r.survivorId) }));
+}
+
+/** Where an admin reads a request and decides it (`app/versions/requests/[id]`). */
+export function versionRequestPath(requestId: string): string {
+  return `/versions/requests/${requestId}`;
+}
+
+/** A request as its page shows it: both papers as the check read them, who asked, and where it stands. */
+export async function versionRequestView(requestId: string, database: Database = getDb()) {
+  if (!/^[0-9a-f-]{36}$/i.test(requestId)) return null;
+  const [request] = await database
+    .select({
+      id: versionRequests.id,
+      identifier: versionRequests.identifier,
+      probability: versionRequests.probability,
+      duplicateId: versionRequests.duplicateId,
+      survivorId: versionRequests.survivorId,
+      status: versionRequests.status,
+      handle: accounts.handle,
+    })
+    .from(versionRequests)
+    .innerJoin(accounts, eq(accounts.id, versionRequests.accountId))
+    .where(eq(versionRequests.id, requestId));
+  if (!request) return null;
+  const [added, into, addedPath, intoPath] = await Promise.all([
+    paperTextOf(request.duplicateId, database),
+    paperTextOf(request.survivorId, database),
+    pathOf(request.duplicateId, database),
+    pathOf(request.survivorId, database),
+  ]);
+  if (!added || !into) return null;
+  return { ...request, added: { ...added, path: addedPath }, into: { ...into, path: intoPath } };
 }
 
 /** An admin merges a pending request (as themselves) or rejects it, which leaves the added paper its own page. */

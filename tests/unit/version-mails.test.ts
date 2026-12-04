@@ -5,7 +5,7 @@ const base = {
   handle: 'potentialpaper',
   identifier: 'https://openreview.net/forum?id=abc',
   probability: 0.5,
-  requestId: 'r1',
+  decideUrl: 'https://example.org/versions/requests/r1',
 };
 
 describe('versionRequestMail', () => {
@@ -29,6 +29,8 @@ describe('versionRequestMail', () => {
       expect(part).toContain('No abstract.');
     }
     expect(mail.text.indexOf('Old title')).toBeLessThan(mail.text.indexOf('New title'));
+    expect(mail.text).toContain('https://example.org/versions/requests/r1?do=merge');
+    expect(mail.text).toContain('https://example.org/versions/requests/r1?do=reject');
   });
 
   it('says when no authors are known', () => {

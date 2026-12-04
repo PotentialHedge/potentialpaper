@@ -37,7 +37,8 @@ export function versionRequestMail(m: {
   into: VersionMailPaper;
   /** The model's probability that they are the same paper, or `null` if it gave none. */
   probability: number | null;
-  requestId: string;
+  /** The request's page, where an admin merges or rejects it (`app/versions/requests/[id]`). */
+  decideUrl: string;
 }): RenderedMail {
   const score =
     m.probability === null
@@ -57,10 +58,9 @@ export function versionRequestMail(m: {
       { kind: 'link', label: `Open ${m.identifier}`, url: m.added.url },
       ...paperBlocks('The paper', m.into),
       { kind: 'link', label: 'Open the paper', url: m.into.url },
-      {
-        kind: 'p',
-        text: `Decide with npm run versions:decide -- --merge ${m.requestId} --as <your handle> (or --reject).`,
-      },
+      { kind: 'p', text: 'Each button opens the request, signed in as an admin, to confirm with one more click.' },
+      { kind: 'link', label: 'Merge them', url: `${m.decideUrl}?do=merge` },
+      { kind: 'link', label: 'Keep them apart', url: `${m.decideUrl}?do=reject` },
     ],
   });
 }

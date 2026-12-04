@@ -11,6 +11,7 @@ import {
   autoMergeTarget,
   decideVersionRequest,
   pendingVersionRequests,
+  versionRequestView,
 } from '@/server/version-requests';
 import { closePool, lastMailTo, resetDatabase, signUp } from './helpers';
 
@@ -75,12 +76,23 @@ describe('add as a version', () => {
     const mail = lastMailTo('admin@ethz.ch');
     expect(mail?.subject).toContain('Is arxiv:2512.10421 a version of');
     expect(mail?.text).toContain('0.40');
+    // Both papers in full, and buttons to the request's page.
+    expect(mail?.text).toContain('Something else entirely');
+    expect(mail?.text).toContain('Xiao Chen, Zhi Wang');
+    expect(mail?.text).toContain('We extend neural collapse to the sample level.');
 
     // Asking again waits on the same request.
     await addAsVersion({ duplicateId: added, survivorId: into, identifier: 'arxiv:2512.10421' }, ada);
     const [waiting] = await pendingVersionRequests();
     expect(await pendingVersionRequests()).toHaveLength(1);
     expect(waiting).toMatchObject({ handle: ada.handle, added: 'Something else entirely', probability: 0.4 });
+    expect(mail?.text).toContain(`/versions/requests/${waiting.id}?do=merge`);
+    expect(await versionRequestView(waiting.id)).toMatchObject({
+      status: 'pending',
+      added: { title: 'Something else entirely', authors: ['Xiao Chen', 'Zhi Wang'] },
+      into: { title: 'Neural Collapse in Test-Time Adaptation' },
+    });
+    expect(await versionRequestView('not-a-uuid')).toBeNull();
 
     const admin = { ...ada, isAdmin: true };
     const decided = await decideVersionRequest(waiting.id, 'merged', admin);
