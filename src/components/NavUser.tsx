@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { NAV_ITEMS, pluginNavItems } from '@/lib/nav';
 import { arrangePanels } from '@/lib/panels';
 import { usePlugins } from '@/lib/plugins/client';
@@ -60,6 +60,9 @@ function NavLinks({ signedIn }: { signedIn: boolean }) {
 export function NavUser() {
   const pathname = usePathname();
   const [viewer, setViewer] = useState<SeenViewer | null | undefined>(undefined);
+  // Bumped when a sign-in happens without a navigation (a code in the bar, a link opened in another tab).
+  const [signIns, setSignIns] = useState(0);
+  const signedInHere = useCallback(() => setSignIns((n) => n + 1), []);
 
   useEffect(() => {
     let current = true;
@@ -77,7 +80,7 @@ export function NavUser() {
     return () => {
       current = false;
     };
-  }, [pathname]);
+  }, [pathname, signIns]);
 
   return (
     <>
@@ -108,7 +111,7 @@ export function NavUser() {
       </nav>
       {/* Out of the header's row, across the page. */}
       <div className="w-full empty:hidden">
-        <ConfirmBanner signedIn={!!viewer} />
+        <ConfirmBanner signedIn={!!viewer} onSignedIn={signedInHere} />
         {viewer && <SettingsImport />}
       </div>
     </>

@@ -23,7 +23,8 @@ import { authHref, VERIFY_EMAIL } from '@/lib/return-to';
  * link (`sendOnSignIn`), and this goes on to `/verify-email` for it (issue #15).
  *
  * Under it, a sign-in link to the address typed, for anyone without a
- * password or without an account: the link lands on `/verify-email`,
+ * password or without an account. The same mail has a code, and this goes on
+ * to `/verify-email` to type it; the link lands there too, and
  * which asks a new account for a name and a password and a passwordless one
  * for a password. The answer is the same whether or not the address has an
  * account.
@@ -38,7 +39,6 @@ export function SignInForm({ next }: { next: string }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [linkSent, setLinkSent] = useState<string | null>(null);
   const [resetSent, setResetSent] = useState<string | null>(null);
   const [withPassword, setWithPassword] = useState(false);
   const emailField = useRef<HTMLInputElement>(null);
@@ -54,7 +54,6 @@ export function SignInForm({ next }: { next: string }) {
     // Only the address is needed: check that field alone, not the password.
     if (!emailField.current?.reportValidity()) return;
     const address = email.trim();
-    setLinkSent(null);
     setResetSent(null);
     if (hasSubaddress(address)) return setError(SUBADDRESS_REFUSED);
     setBusy(true);
@@ -66,8 +65,8 @@ export function SignInForm({ next }: { next: string }) {
       newUserCallbackURL: continueTo,
       errorCallbackURL: continueTo,
     });
-    setBusy(false);
     if (error) {
+      setBusy(false);
       const refusedDomain = error.code === 'EMAIL_DOMAIN_NOT_ALLOWED' ? (emailDomain(address) ?? undefined) : undefined;
       track('signin_link_refused', { reason: error.code ?? String(error.status), domain: refusedDomain });
       if (error.code === 'EMAIL_DOMAIN_NOT_ALLOWED') return setError(DOMAIN_NOT_LISTED);
@@ -79,13 +78,14 @@ export function SignInForm({ next }: { next: string }) {
       return;
     }
     track('signin_link_requested');
-    setLinkSent(address);
+    // On to the code, which is in the same mail; the bar across the site keeps it if they browse on.
+    rememberPending({ email: address, next });
+    router.push(authHref(VERIFY_EMAIL, next, { email: address }));
   }
 
   async function sendReset() {
     if (!emailField.current?.reportValidity()) return;
     const address = email.trim();
-    setLinkSent(null);
     setResetSent(null);
     setBusy(true);
     setError(null);
@@ -193,7 +193,7 @@ export function SignInForm({ next }: { next: string }) {
       ) : (
         <>
           <p className={ui.fine}>
-            We email you a link that signs you in. No account yet? The same link makes one: just enter your email.
+            We email you a code and a link that sign you in. No account yet? Either one makes it: just enter your email.
           </p>
           <button className={ui.btn()} disabled={busy}>
             Email me a sign-in link
@@ -208,12 +208,6 @@ export function SignInForm({ next }: { next: string }) {
             Use a password
           </button>
         </>
-      )}
-      {linkSent && (
-        <div className={ui.note(true)}>
-          Sent to <b>{linkSent}</b>. Open the link in it to sign in; it works for an hour. No account yet? The link
-          makes one.
-        </div>
       )}
       {resetSent && (
         <div className={ui.note(true)}>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { authHref, safeReturnTo } from '@/lib/return-to';
+import { authHref, browseHref, safeReturnTo } from '@/lib/return-to';
 
 describe('safeReturnTo', () => {
   it('keeps a same-site path with its query', () => {
@@ -37,4 +37,20 @@ describe('authHref', () => {
     expect(authHref('/signin', '/papers/a?market=b')).toBe('/signin?next=%2Fpapers%2Fa%3Fmarket%3Db');
     expect(authHref('/verify-email', '/p', { email: 'a@b.org' })).toBe('/verify-email?email=a%40b.org&next=%2Fp');
   });
+});
+
+describe('browseHref', () => {
+  it.each([
+    ['/s/12', '/s/12'],
+    ['/settings', '/settings'],
+    ['/papers', '/'],
+    ['/papers?x=1', '/'],
+    ['/paperstrail', '/paperstrail'],
+    ['/profile', '/'],
+    ['/c/ml/edit', '/'],
+    ['/c/ml', '/c/ml'],
+    ['/new/category', '/'],
+    ['/claim/doi/10.1/x', '/'],
+    ['//evil.com', '/'],
+  ])('%s → %s', (input, out) => expect(browseHref(input)).toBe(out));
 });
