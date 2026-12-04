@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
+import { after } from 'next/server';
 import { getDb, type Database } from '@/db';
 import { isUniqueViolation } from '@/db/errors';
 import { accounts, affiliations, type Account } from '@/db/schema';
@@ -65,13 +66,16 @@ export async function ensureAccountForUser(
       });
       // The sign-up address may be printed on papers: make the account their author where it says which.
       // A failure here mustn't stop the sign-up; the next confirmed address or ingest pass tries again.
-      try {
-        await claimByEmail({ accountId: created.id }, database);
-      } catch (err) {
-        console.error('claim by email', err);
-      }
-      // Its institution's page, if nobody from there has come before.
-      if (institution) await ensureOrgPageFor(user.email, database);
+      // Then its institution's page, if nobody from there has come before. Both after the response: together
+      // they take 0.2-0.8 s, and this runs while the person waits on the link they opened from the mail.
+      await afterResponse(async () => {
+        try {
+          await claimByEmail({ accountId: created.id }, database);
+        } catch (err) {
+          console.error('claim by email', err);
+        }
+        if (institution) await ensureOrgPageFor(user.email, database);
+      });
       return created;
     } catch (err) {
       if (!isUniqueViolation(err)) throw err;
@@ -81,6 +85,18 @@ export async function ensureAccountForUser(
     }
   }
   throw new Error(`could not find a free handle for user ${user.id}`);
+}
+
+/**
+ * `work` once the response has been sent (Next's `after`), so the person doesn't wait on it. Outside a request
+ * (scripts, tests) there is no `after`, and it runs at once.
+ */
+async function afterResponse(work: () => Promise<void>): Promise<void> {
+  try {
+    after(work);
+  } catch {
+    await work();
+  }
 }
 
 export interface ProfileChange {
