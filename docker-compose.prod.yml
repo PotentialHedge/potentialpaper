@@ -161,6 +161,9 @@ services:
     restart: unless-stopped
     logging: *logging
     env_file: .env.production
+    environment:
+      # The links consumer refreshes the pages a commit links to (server/page-links.ts), which only the app can.
+      APP_INTERNAL_URL: http://app:3000
     command: ['npm', 'run', 'consumers:work']
     stop_signal: SIGTERM
     depends_on:

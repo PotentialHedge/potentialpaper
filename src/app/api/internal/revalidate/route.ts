@@ -1,19 +1,20 @@
 import { revalidatePath } from 'next/cache';
-import { isInternalRequest } from '@/server/internal';
+import { isInternalRequest, MAX_REVALIDATE_PATHS as MAX_PATHS } from '@/server/internal';
 import { warmSoon } from '@/server/pages/warm';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Paper pages only, at an identifier's address (`proxy.ts`'s `PAPER_PATH`) or the short one (`/s/<n>`): all the
- * outside processes ever need to refresh.
+ * A page's address, of any kind (`lib/kinds.ts`, `pagePath`): a path, without a query or a fragment. The worker refreshes
+ * the pages a commit links to (`page-links.ts`), people's and categories' as well as papers'.
  */
-const PAPER_PATH = /^\/((abs|doi|openreview)\/[^?#]{1,1000}|s\/\d{1,12})$/;
+const PAGE_PATH = /^\/[^?#\s]{0,1000}$/;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 /**
- * Revalidates paper pages for a process outside Next (`server/internal.ts`): the SSH server after a push, and
- * scripts that commit. `revalidatePath` only works inside a Next request, so they ask here.
+ * Revalidates pages for a process outside Next (`server/internal.ts`): the SSH server after a push, the worker after
+ * it indexes a commit's links, and scripts that commit. `revalidatePath` only works inside a Next request, so they
+ * ask here.
  */
 export async function POST(req: Request) {
   if (!isInternalRequest(req)) return new Response('Not found\n', { status: 404, headers: NO_STORE });
@@ -22,10 +23,10 @@ export async function POST(req: Request) {
   if (
     !Array.isArray(paths) ||
     paths.length === 0 ||
-    paths.length > 20 ||
-    !paths.every((p) => typeof p === 'string' && PAPER_PATH.test(p))
+    paths.length > MAX_PATHS ||
+    !paths.every((p) => typeof p === 'string' && PAGE_PATH.test(p))
   ) {
-    return Response.json({ error: 'paths: 1 to 20 paper paths' }, { status: 400, headers: NO_STORE });
+    return Response.json({ error: `paths: 1 to ${MAX_PATHS} page paths` }, { status: 400, headers: NO_STORE });
   }
   for (const path of paths) revalidatePath(path);
   warmSoon(paths);
