@@ -40,7 +40,7 @@ export function DismissAnnouncement({
       {children}
       <button
         type="button"
-        className="cursor-pointer font-sans text-muted hover:text-ink"
+        className={`cursor-pointer font-sans text-muted hover:text-ink ${boxed ? '-mt-1 -mr-1 px-1 text-xl leading-none' : ''}`}
         aria-label="Dismiss"
         title="Dismiss"
         onClick={() => {
