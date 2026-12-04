@@ -135,6 +135,29 @@ describe('signing in by code', () => {
     expect(cookieFrom(wrong)).not.toContain('session_token=');
   });
 
+  it('gives a code three tries: after three wrong guesses even the right code is refused', async () => {
+    const code = await mailSignIn('ada@ethz.ch');
+    const wrong = code === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 3; i += 1) {
+      await authCall('POST', '/sign-in/email-otp', { body: { email: 'ada@ethz.ch', otp: wrong } });
+    }
+    const right = await authCall('POST', '/sign-in/email-otp', { body: { email: 'ada@ethz.ch', otp: code } });
+    expect(right.status).toBe(403);
+    expect((await right.json()).code).toBe('TOO_MANY_ATTEMPTS');
+    expect(await getDb().select().from(user)).toHaveLength(0);
+  });
+
+  it('an older code stops working once a newer one is mailed', async () => {
+    let first = await mailSignIn('ada@ethz.ch');
+    let second = await mailSignIn('ada@ethz.ch');
+    // One in a million they match; mail again rather than flake.
+    while (first === second) [first, second] = [second, await mailSignIn('ada@ethz.ch')];
+    const old = await authCall('POST', '/sign-in/email-otp', { body: { email: 'ada@ethz.ch', otp: first } });
+    expect(old.status).toBe(400);
+    const latest = await authCall('POST', '/sign-in/email-otp', { body: { email: 'ada@ethz.ch', otp: second } });
+    expect(latest.status).toBe(200);
+  });
+
   it('takes no name or anything else from the browser', async () => {
     const code = await mailSignIn('ada@ethz.ch');
     const res = await authCall('POST', '/sign-in/email-otp', { body: { email: 'ada@ethz.ch', otp: code, name: 'x' } });

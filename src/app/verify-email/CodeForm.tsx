@@ -94,7 +94,11 @@ export function CodeForm({ initialEmail, next, resent }: { initialEmail: string;
         initialNote={resent ? 'We sent you a new code.' : null}
         footer={
           <>
-            Wrong address? <Link href={authHref('/signin', next)}>Start again</Link>.
+            Wrong address?{' '}
+            <Link href={authHref('/signin', next)} onClick={clearPending}>
+              Start again
+            </Link>
+            .
           </>
         }
       />
@@ -104,7 +108,7 @@ export function CodeForm({ initialEmail, next, resent }: { initialEmail: string;
             Keep browsing
           </Link>
           <p className={`${ui.fine} mb-3 text-center`}>
-            The code stays in a bar at the top of every page until you use it.
+            A bar at the top of every page keeps the code field until you sign in.
           </p>
         </>
       )}

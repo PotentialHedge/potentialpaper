@@ -6,6 +6,7 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import { NAV_ITEMS, pluginNavItems } from '@/lib/nav';
 import { arrangePanels } from '@/lib/panels';
 import { usePlugins } from '@/lib/plugins/client';
+import { usePending } from '@/lib/pending-confirmation';
 import { authHref, VERIFY_EMAIL } from '@/lib/return-to';
 import { noteSignedIn, useSetting } from '@/lib/settings/client';
 import { ConfirmBanner } from './ConfirmBanner';
@@ -20,11 +21,15 @@ interface SeenViewer {
   profileComplete: boolean;
 }
 
+/** To `/signin`, or, while a mailed code waits in this browser, to that sign-in's code page. */
 function SignIn() {
   const pathname = usePathname();
   const qs = useSearchParams().toString();
+  const here = qs ? `${pathname}?${qs}` : pathname;
+  const pending = usePending();
+  const href = pending ? authHref(VERIFY_EMAIL, here, { email: pending.email }) : authHref('/signin', here);
   return (
-    <Link href={authHref('/signin', qs ? `${pathname}?${qs}` : pathname)} onClick={signInClicked}>
+    <Link href={href} onClick={signInClicked}>
       sign in
     </Link>
   );
