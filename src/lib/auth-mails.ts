@@ -9,6 +9,12 @@ import { renderMail, type RenderedMail } from './mail-html';
 
 const SITE = 'potentialpaper';
 
+/**
+ * A sign-in code signs in whoever types it, in whichever browser asked for it. Someone who asked for one to your
+ * address can't see it, but may ask you for it.
+ */
+const NEVER_SHARE = `Never give the code to anyone: ${SITE} will never ask you for it.`;
+
 function mail(url: string, doc: Omit<Parameters<typeof renderMail>[0], 'siteUrl'>): RenderedMail {
   return renderMail({ siteUrl: new URL(url).origin, ...doc });
 }
@@ -22,7 +28,7 @@ export function confirmationMail(code: string, url: string): RenderedMail {
       { kind: 'code', label: 'Confirmation code', code, plain: `Your confirmation code is ${code}.` },
       { kind: 'p', text: 'Enter it on the page you signed up on, or open this link:' },
       { kind: 'link', label: 'Confirm my address', url },
-      { kind: 'p', text: 'Both work for an hour. If you did not sign up, ignore this.' },
+      { kind: 'p', text: `Both work for an hour. ${NEVER_SHARE} If you did not sign up, ignore this.` },
     ],
   });
 }
@@ -41,7 +47,7 @@ export function existingAccountMail(code: string, url: string): RenderedMail {
         kind: 'p',
         text:
           'The code and the link work for an hour, the link once. ' +
-          'If you did not ask for this, ignore it; nothing has changed.',
+          `${NEVER_SHARE} If you did not ask for this, ignore it; nothing has changed.`,
       },
     ],
   });
@@ -59,7 +65,7 @@ export function magicLinkMail(code: string, url: string): RenderedMail {
         kind: 'p',
         text:
           'If you have no account yet, either one makes it. The code and the link work for an hour, the link once. ' +
-          'If you did not ask for this, ignore it; nothing has changed.',
+          `${NEVER_SHARE} If you did not ask for this, ignore it; nothing has changed.`,
       },
     ],
   });
