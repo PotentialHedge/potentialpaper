@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { RowActions, RowNote } from '@/components/plugins/RowPlugins';
+import { STATUS_LABELS, type SubmissionStatus } from '@/lib/submissions';
 
 /** The link beside a paper in a list: `[pdf]`, or with no PDF its page at its source, such as `[arXiv]`. */
 export interface RowLink {
@@ -15,6 +16,9 @@ export interface RowScore {
   first: number | null;
 }
 
+/** How a paper's newest submission ended, shown in its score's place: "ICLR 2027 (Accepted)". */
+export type RowOutcome = Exclude<SubmissionStatus, 'under_review'>;
+
 /** How far reviewers moved the mean since they first scored, as shown, to one decimal; `0` when not, or not known. */
 function scoreMove(score: RowScore): number {
   if (score.first === null) return 0;
@@ -22,7 +26,12 @@ function scoreMove(score: RowScore): number {
 }
 
 /** The venue as a row says it, for its title: "ICLR 2027 (5.5, up from 5.0 before reviewers changed their scores)". */
-function venueTitle(venue: string | null, score: RowScore | null): string | undefined {
+function venueTitle(
+  venue: string | null,
+  score: RowScore | null,
+  outcome: RowOutcome | null = null,
+): string | undefined {
+  if (venue && outcome) return `${venue}, ${STATUS_LABELS[outcome].toLowerCase()}`;
   if (!venue || !score) return venue ?? undefined;
   const move = scoreMove(score);
   const mean = `mean review score ${score.mean.toFixed(1)}`;
@@ -32,9 +41,19 @@ function venueTitle(venue: string | null, score: RowScore | null): string | unde
 
 /**
  * The venue and its mean review score: "ICLR 2027 (5.5)", or where reviewers moved it, from where it stood to where it
- * is, the latter coloured: "ICLR 2027 (5.0 → 5.5)".
+ * is, the latter coloured: "ICLR 2027 (5.0 → 5.5)". Once the venue decided, the outcome instead: "ICLR 2027 (Accepted)".
  */
-function Venue({ venue, score, href }: { venue: string | null; score: RowScore | null; href?: string | null }) {
+function Venue({
+  venue,
+  score,
+  outcome = null,
+  href,
+}: {
+  venue: string | null;
+  score: RowScore | null;
+  outcome?: RowOutcome | null;
+  href?: string | null;
+}) {
   if (!venue) return null;
   // Above the title's stretched link, as the PDF link is.
   const name = href ? (
@@ -44,6 +63,13 @@ function Venue({ venue, score, href }: { venue: string | null; score: RowScore |
   ) : (
     venue
   );
+  if (outcome) {
+    return (
+      <>
+        {name} (<span className={outcome === 'accepted' ? 'text-up' : ''}>{STATUS_LABELS[outcome]}</span>)
+      </>
+    );
+  }
   if (!score) return name;
   const move = scoreMove(score);
   if (move === 0) {
@@ -98,6 +124,7 @@ export function PaperRow({
   venue,
   venueHref = null,
   score = null,
+  outcome = null,
   year,
   link,
   href,
@@ -112,6 +139,8 @@ export function PaperRow({
   venueHref?: string | null;
   /** Its mean review score, after the venue. */
   score?: RowScore | null;
+  /** Its newest submission's outcome, in the score's place; `venue` is then that submission's. */
+  outcome?: RowOutcome | null;
   year: number | null;
   link: RowLink | null;
   href: string;
@@ -131,13 +160,16 @@ export function PaperRow({
         </Link>
         <span className="block font-sans text-xs text-muted">{authorLine(authors, year)}</span>
       </span>
-      <span className="truncate text-right font-sans text-xs text-muted narrow:hidden" title={venueTitle(venue, score)}>
+      <span
+        className="truncate text-right font-sans text-xs text-muted narrow:hidden"
+        title={venueTitle(venue, score, outcome)}
+      >
         {paper ? (
-          <RowNote paper={paper} venue={venueTitle(venue, score) ?? null}>
-            <Venue venue={venue} score={score} href={venueHref} />
+          <RowNote paper={paper} venue={venueTitle(venue, score, outcome) ?? null}>
+            <Venue venue={venue} score={score} outcome={outcome} href={venueHref} />
           </RowNote>
         ) : (
-          <Venue venue={venue} score={score} href={venueHref} />
+          <Venue venue={venue} score={score} outcome={outcome} href={venueHref} />
         )}
       </span>
       <span className="flex items-center justify-end font-mono text-xs text-muted">
@@ -172,6 +204,7 @@ export function PaperCard({
   venue,
   venueHref = null,
   score = null,
+  outcome = null,
   year,
   link,
   cover,
@@ -188,6 +221,7 @@ export function PaperCard({
   venue: string | null;
   venueHref?: string | null;
   score?: RowScore | null;
+  outcome?: RowOutcome | null;
   year: number | null;
   link: RowLink | null;
   cover: string | null;
@@ -237,14 +271,14 @@ export function PaperCard({
         )}
         <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 font-sans text-xs text-muted">
           {paper ? (
-            <span title={venueTitle(venue, score)}>
-              <RowNote paper={paper} venue={venueTitle(venue, score) ?? null}>
-                <Venue venue={venue} score={score} href={venueHref} />
+            <span title={venueTitle(venue, score, outcome)}>
+              <RowNote paper={paper} venue={venueTitle(venue, score, outcome) ?? null}>
+                <Venue venue={venue} score={score} outcome={outcome} href={venueHref} />
               </RowNote>
             </span>
           ) : (
-            <span title={venueTitle(venue, score)}>
-              <Venue venue={venue} score={score} href={venueHref} />
+            <span title={venueTitle(venue, score, outcome)}>
+              <Venue venue={venue} score={score} outcome={outcome} href={venueHref} />
             </span>
           )}
           {link && <SourceLink link={link} />}

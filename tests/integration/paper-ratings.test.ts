@@ -185,3 +185,35 @@ describe('search by review scores, outcome and readers', () => {
     expect((await searchPapers({ sort: 'popular' })).hits.map((h) => h.title)).toEqual(['Many', 'Few', 'None']);
   });
 });
+
+describe("a row's outcome", () => {
+  /** A submission with `status`, reviewed on `day`. */
+  async function submitted(paperId: string, venueId: string, status: string | null, day: number) {
+    const { rows } = await getDb().execute<{ id: string }>(sql`
+      insert into submissions (paper_id, venue_id, external_id, status, fetched_at)
+      values (${paperId}, ${venueId}, ${`s${++n}`}, ${status}, now()) returning id`);
+    await getDb().execute(sql`
+      insert into submission_notes (submission_id, external_id, kind, invitation, signature, content, license, created_at)
+      values (${rows[0].id}, ${`n${++n}`}, 'review', 'Official_Review', 'Reviewer 1',
+              ${JSON.stringify({ rating: 5, confidence: 5 })}::jsonb, 'CC BY 4.0', ${new Date(Date.UTC(2026, 0, day))})`);
+  }
+  const outcomes = async () =>
+    Object.fromEntries((await searchPapers({ sort: 'newest' })).hits.map((h) => [h.title, h.outcome]));
+
+  it("is the newest submission's, at its venue, and none while that one is under review", async () => {
+    await venue('NeurIPS 2026', form());
+    await venue('ICLR 2027', form());
+    const resubmitted = await paper('Resubmitted');
+    await submitted(resubmitted, 'NeurIPS 2026', 'rejected', 1);
+    await submitted(resubmitted, 'ICLR 2027', 'accepted', 5);
+    const pending = await paper('Pending');
+    await submitted(pending, 'NeurIPS 2026', 'rejected', 1);
+    await submitted(pending, 'ICLR 2027', 'under_review', 5);
+    await paper('Never submitted');
+    expect(await outcomes()).toEqual({
+      Resubmitted: { venue: 'ICLR 2027', status: 'accepted' },
+      Pending: null,
+      'Never submitted': null,
+    });
+  });
+});
