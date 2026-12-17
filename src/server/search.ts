@@ -14,6 +14,7 @@ import {
 } from '@/lib/query';
 import { CATEGORY_LABEL } from '@/lib/labeled-links';
 import { MARK_END, MARK_START, normalizeSearch, prefixTsquery, type SearchSort } from '@/lib/search';
+import type { SubmissionStatus } from '@/lib/submissions';
 import { ratingJoins, ratingSql } from './paper-ratings';
 import { scoresTable } from './recommendations';
 import { ttlCache } from './ttl-cache';
@@ -36,6 +37,11 @@ export interface SearchHit {
   rating: number | null;
   /** The same mean over its reviews' first recorded scores, before reviewers moved them; `null` without a rating. */
   firstRating: number | null;
+  /**
+   * Its newest submission's outcome, once the venue gave one: shown in the score's place. `null` while it is under
+   * review, or has no submission.
+   */
+  outcome: SearchOutcome | null;
   /** The copy this site hosts: its newest version's PDF. */
   pdf: string | null;
   /**
@@ -47,6 +53,12 @@ export interface SearchHit {
   matches: SearchMatch[];
   /** How many of its files matched in all; `matches` holds the first few. */
   matchCount: number;
+}
+
+/** A submission's outcome: the venue's name and how it ended. */
+export interface SearchOutcome {
+  venue: string;
+  status: Exclude<SubmissionStatus, 'under_review'>;
 }
 
 /** A file that matched a search: a hit names it, so the page can point at the review or section. */
@@ -517,7 +529,13 @@ async function hydrate(ids: string[] | SQL, database: Database): Promise<Found[]
            (select s.tldr from submissions s where s.paper_id = p.id and s.tldr is not null
              order by (select min(n.created_at) from submission_notes n where n.submission_id = s.id) desc nulls last,
                       s.fetched_at desc
-             limit 1) as tldr
+             limit 1) as tldr,
+           (select json_build_object('venue', v.name, 'status', s.status)
+              from submissions s join venues v on v.id = s.venue_id
+             where s.paper_id = p.id
+             order by (select min(n.created_at) from submission_notes n where n.submission_id = s.id) desc nulls last,
+                      s.fetched_at desc
+             limit 1) as "newest"
     from unnest(${list}) with ordinality as shown(id, position)
     join papers p on p.id = shown.id
     join pages pg on pg.id = p.id
@@ -533,7 +551,15 @@ async function hydrate(ids: string[] | SQL, database: Database): Promise<Found[]
     ) i
     order by shown.position
   `);
-  return rows;
+  return rows.map(({ newest, ...row }) => ({ ...row, outcome: outcomeOf(newest as Newest | null) }));
+}
+
+type Newest = { venue: string; status: SubmissionStatus | null };
+
+/** The newest submission's outcome, when it has one. */
+function outcomeOf(newest: Newest | null): SearchOutcome | null {
+  if (!newest?.status || newest.status === 'under_review') return null;
+  return { venue: newest.venue, status: newest.status };
 }
 
 /** `ts_headline`'s options: a fragment or two around the matched words, marked with private-use characters. */
@@ -563,10 +589,26 @@ async function withMatches(
     venue,
     rating,
     firstRating,
+    outcome,
     pdf,
     cover,
   }: Found): SearchHit => ({
-    ...{ scheme, value, shortId, title, authors, abstract, tldr, year, venue, rating, firstRating, pdf, cover },
+    ...{
+      scheme,
+      value,
+      shortId,
+      title,
+      authors,
+      abstract,
+      tldr,
+      year,
+      venue,
+      rating,
+      firstRating,
+      outcome,
+      pdf,
+      cover,
+    },
     matches: [],
     matchCount: 0,
   });

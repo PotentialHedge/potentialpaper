@@ -157,7 +157,7 @@ export default async function Home({
   ]);
   const venues = venue && !topVenueList.includes(venue) ? [...topVenueList, venue] : topVenueList;
   const venueLinks = await venuePaths(
-    [...(mine?.hits ?? []), ...(followed?.hits ?? []), ...all.hits].map((h) => h.venue),
+    [...(mine?.hits ?? []), ...(followed?.hits ?? []), ...all.hits].map((h) => h.outcome?.venue ?? h.venue),
   );
   const cookieJar = await cookies();
   // Compact rows by default; detailed shows each paper's cover and TL;DR or abstract. The choice is remembered.
@@ -533,14 +533,17 @@ function Row({
   listed: Listed;
   venueLinks: Readonly<Record<string, string>>;
 }) {
+  const venue = hit.outcome?.venue ?? hit.venue;
   const props = {
     paper: hitIdentifier(hit),
     title: hit.title,
     authors: hit.authors,
-    venue: hit.venue,
-    venueHref: hit.venue ? venueLinks[hit.venue] : null,
-    // The mean review score beside the venue, when there is one: "ICLR 2027 (5.0 → 5.5)".
-    score: hit.venue && hit.rating !== null ? { mean: hit.rating, first: hit.firstRating } : null,
+    venue,
+    venueHref: venue ? venueLinks[venue] : null,
+    // The mean review score beside the venue, when there is one: "ICLR 2027 (5.0 → 5.5)". Once the newest submission
+    // has an outcome, that in its place, at that submission's venue: "ICLR 2027 (Accepted)".
+    score: venue && hit.rating !== null ? { mean: hit.rating, first: hit.firstRating } : null,
+    outcome: hit.outcome?.status ?? null,
     year: hit.year,
     link: rowLink(hit),
     href: shortPath(hit.shortId),
