@@ -18,6 +18,7 @@ import { userPageView } from '@/server/user-pages';
 import { pageFacts, pageSummaries, scopesOfPage } from '@/server/plugins/pages';
 import { toolPath } from '@/lib/page-tools';
 import { ownersOf } from '@/server/owners';
+import { fillPageFields } from '@/server/paper-fields';
 import { referencesOf } from '@/server/references';
 import { buildPanels } from './common';
 import { PageActions } from './PageActions';
@@ -112,6 +113,8 @@ export async function KeyedPageRoute({ kind, segments }: { kind: KeyedKind; segm
     ownersOf(page, address),
   ]);
   const summary = summaries.get(page.id)!;
+  // The fields its sections show after links to papers, as those papers stand now (`server/paper-fields.ts`).
+  const [ownersHtml, communityHtml] = await fillPageFields([current?.ownersHtml, current?.communityHtml] as const);
   const parsedVenue = kind === 'venue' ? venueFileSchema.safeParse(current?.kindFile) : null;
   const venue = parsedVenue?.success ? parsedVenue.data : null;
   const props: KindPanelProps = {
@@ -122,13 +125,9 @@ export async function KeyedPageRoute({ kind, segments }: { kind: KeyedKind; segm
     name: current?.name ?? pageName(kind, key, null),
     kindFile: current?.kindFile ?? null,
     own: current?.facts ?? null,
-    ownersHtml: current?.ownersHtml ?? null,
-    communityHtml: current?.communityHtml ?? null,
-    references: await referencesOf(page.id, [
-      { markdown: user?.bio },
-      { html: current?.ownersHtml },
-      { html: current?.communityHtml },
-    ]),
+    ownersHtml: ownersHtml ?? null,
+    communityHtml: communityHtml ?? null,
+    references: await referencesOf(page.id, [{ markdown: user?.bio }, { html: ownersHtml }, { html: communityHtml }]),
     linksFrom: from,
     linksTo: to,
     owners,

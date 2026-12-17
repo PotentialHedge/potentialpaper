@@ -10,6 +10,7 @@ import { importPresentations } from '../import-presentations';
 import { importSubmissions } from '../import-submissions';
 import { importLinks, importPapers, importPdf, importsFrom, importVersions, requireImporter } from '../imports';
 import type { CommitResult } from '../pages/commit';
+import { fieldReferrers } from '../paper-fields';
 import { refreshPageIds, refreshPaperPages } from '../pages/refresh';
 import { syncVenuePages } from '../venue-pages';
 import { ApiError } from './errors';
@@ -224,6 +225,9 @@ export const postImportSubmissions = route(async (req) => {
     { actor, rateLimit: IMPORT_RATE_LIMIT, concurrency: 4 },
   );
   await refreshPageIds(getDb(), result.changed);
+  // The pages that show these papers' status or score after a link (`server/paper-fields.ts`). Not rendered ahead: a
+  // venue's decisions change thousands of papers at once, each named on several pages.
+  await refreshPageIds(getDb(), await fieldReferrers(result.changed), { warm: false });
   const { changed: _, ...body } = result;
   return respond(ImportedSubmissions, body, { principal });
 });

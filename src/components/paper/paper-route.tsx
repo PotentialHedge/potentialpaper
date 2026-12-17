@@ -26,6 +26,7 @@ import { pageHasSignals } from '@/server/signals';
 import { formatIdentifier, pagePath } from '@/lib/kinds';
 import { toolPath } from '@/lib/page-tools';
 import { ownersOf } from '@/server/owners';
+import { fillPageFields } from '@/server/paper-fields';
 import { referencesOf } from '@/server/references';
 import { scopesOfPage, submissionsHaveScores } from '@/server/plugins/pages';
 import { siteUrl } from '@/server/site';
@@ -138,6 +139,8 @@ export async function PaperRoute({ scheme, segments }: { scheme: PaperScheme; se
     ...submissions.map((s) => s.venue.name),
     ...(current?.versions ?? []).flatMap((v) => (v.submissions ?? []).map((s) => s.venue)),
   ]);
+  // The fields its sections show after links to papers, as those papers stand now (`server/paper-fields.ts`).
+  const [authorHtml, communityHtml] = await fillPageFields([current?.authorHtml, current?.communityHtml] as const);
   // Shown and shared at its short address, and the page tools at theirs (`/history/s/42`).
   const shown = shortId === null ? address : { ...address, shortId };
   if (owners) owners.claimPath = toolPath('claim', shown);
@@ -156,13 +159,13 @@ export async function PaperRoute({ scheme, segments }: { scheme: PaperScheme; se
     address: shown,
     pageId: paper.id,
     name: paper.title,
-    ownersHtml: current?.authorHtml ?? null,
-    communityHtml: current?.communityHtml ?? null,
+    ownersHtml: authorHtml ?? null,
+    communityHtml: communityHtml ?? null,
     // In page order: the abstract, the sections, then what the venues published.
     references: await referencesOf(paper.id, [
       { markdown: paper.abstract },
-      { html: current?.authorHtml },
-      { html: current?.communityHtml },
+      { html: authorHtml },
+      { html: communityHtml },
       ...submissions.flatMap((s) =>
         s.notes.flatMap((note) =>
           Object.values(note.content).flatMap((value) => (typeof value === 'string' ? [{ markdown: value }] : [])),

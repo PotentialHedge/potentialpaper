@@ -11,6 +11,8 @@ import { listedVenue, paperRowOf, parsePaperFile } from '@/lib/paper-file';
 import { paperPdfOf, type PaperVersion } from '@/lib/versions';
 import { type Commit, SYSTEM_AUTHOR_ID } from './git-objects';
 import { mustPage, type PageRow } from './kinds';
+import { markerHrefs } from '@/lib/paper-fields';
+import { resolveFieldTargets } from '../paper-fields';
 import { demoRefs } from './markdown';
 import { changedFiles, readCommit, readFiles, readHead, readText, toBytes, type Reader } from './repo';
 import { partSource, readSections, renderPart } from './sections';
@@ -174,12 +176,15 @@ export async function writeCurrent(tx: Writer, pageId: string, head: string, com
     markdown.flatMap((s) => demoRefs(s.text)),
   );
   const kind = await readKindFile(tx, page, files);
+  const authorHtml = renderPart(author, ownersPart ?? 'owners', demos);
+  const communityHtml = renderPart(community, 'community', demos);
   const row = {
     head: toBytes(head),
     authorMarkdown: partSource(author),
     communityMarkdown: partSource(community),
-    authorHtml: renderPart(author, ownersPart ?? 'owners', demos),
-    communityHtml: renderPart(community, 'community', demos),
+    authorHtml,
+    communityHtml,
+    fieldRefs: await fieldRefsOf(tx, pageId, [authorHtml, communityHtml]),
     pdf,
     thumbnail,
     links: links.length > 0 ? links : null,
@@ -196,6 +201,14 @@ export async function writeCurrent(tx: Writer, pageId: string, head: string, com
   await writePaperRow(tx, page, files, versions);
   // The `venues` rows of the sources a venue page lists are its projection.
   if (page.kind === 'venue') await writeVenueRows(tx, pageId, kind.kindFile, files);
+}
+
+/** The papers whose fields the rendered parts show (`lib/paper-fields.ts`), other than the page itself; `null` for none. */
+async function fieldRefsOf(tx: Writer, pageId: string, htmls: (string | null)[]): Promise<string[] | null> {
+  const hrefs = htmls.flatMap((html) => (html ? markerHrefs(html) : []));
+  if (hrefs.length === 0) return null;
+  const ids = [...new Set((await resolveFieldTargets(tx, hrefs)).values())].filter((id) => id !== pageId);
+  return ids.length > 0 ? ids.sort() : null;
 }
 
 /**

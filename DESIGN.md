@@ -316,6 +316,14 @@ They show in the order of their names, which is the order `ls` lists them in. A 
 allowlist at commit (no scripts, styles, event handlers, ids or classes) and refused, not cleaned, so
 what is in the repo is what is shown. Links are numbered the same way.
 
+**A paper's fields after a link** (2026-12-17, `lib/paper-fields.ts`): `[Title](/s/42){status}` reads "Title
+(Accepted)"; `{venue}`, `{score}` (the mean review score) and lists (`{venue, status}`) work the same, after a link to
+any paper here. The values are never in the text: the renderer leaves an empty marker after the link, the page fills it
+with the paper's values each time it is drawn (one query for all its links, `server/paper-fields.ts`), and so does the
+agent page. Pages are cached, so the cost is per render; `page_current.field_refs` names the papers a page shows fields
+of, and a review import refreshes the pages that name the papers it changed (without rendering them ahead), so a
+decision shows on them at once. Braces holding anything else stay as written.
+
 **The layout has a version**, `LAYOUT_VERSION` in `rules.ts`, which `metadata.json` records as
 `"layout"`: the first commit writes the current one, and each move to a new layout
 (`layout-migration.ts`) writes its own. A breaking change to the layout raises it, so that we can tell

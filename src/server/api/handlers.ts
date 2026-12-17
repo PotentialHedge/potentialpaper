@@ -1,3 +1,4 @@
+import { fillPageFields } from '../paper-fields';
 import { headers as nextHeaders } from 'next/headers';
 import type { z } from 'zod';
 import type { Account, Affiliation } from '@/db/schema';
@@ -393,7 +394,9 @@ export const postRender = route(async (req) => {
   const { content, format } = await parseBody(req, S.RenderBody);
   if (format === 'html') return respond(S.Rendered, { html: renderHtml(content) }, { principal });
   const demos = await previewDemoSources(content);
-  return respond(S.Rendered, { html: renderMarkdown(content, 'preview', { demos }) }, { principal });
+  // Filled as the page will show it (`server/paper-fields.ts`).
+  const [html] = await fillPageFields([renderMarkdown(content, 'preview', { demos })] as const);
+  return respond(S.Rendered, { html }, { principal });
 });
 
 /** Undoes one commit, keeping everything since, as `git revert` does. */

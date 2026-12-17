@@ -13,6 +13,9 @@ import {
   type DemoRef,
   type DemoSource,
 } from '@/lib/demos';
+import { pageHref } from '@/lib/page-hrefs';
+import { fieldListLength, markerHtml, parseFieldList, type PaperField } from '@/lib/paper-fields';
+import { siteUrl } from '../site';
 
 /**
  * A page's Markdown, as HTML and as sections. Rendered once, at commit (`writeCurrent`), so readers are
@@ -107,6 +110,39 @@ function blockMath(state: StateBlock, startLine: number, endLine: number, silent
   return true;
 }
 
+/** The href of the link a `link_close` at `close` ends. */
+function linkHref(tokens: readonly Token[], close: number): string | null {
+  let depth = 0;
+  for (let i = close; i >= 0; i -= 1) {
+    if (tokens[i].type === 'link_close') depth += 1;
+    else if (tokens[i].type === 'link_open' && --depth === 0) {
+      const href = tokens[i].attrGet('href');
+      return href === null ? null : String(href);
+    }
+  }
+  return null;
+}
+
+/**
+ * `{status}`, `{venue, status}` straight after a link to a page here: the linked paper's fields (`lib/paper-fields.ts`),
+ * left as an empty marker that the page fills each time it is drawn. Anything else in braces stays text.
+ */
+function paperFields(state: StateInline, silent: boolean): boolean {
+  if (state.src.charCodeAt(state.pos) !== 0x7b /* { */ || state.pending !== '') return false;
+  const last = state.tokens.length - 1;
+  if (state.tokens[last]?.type !== 'link_close') return false;
+  const rest = state.src.slice(state.pos);
+  const fields = parseFieldList(rest);
+  const href = fields && linkHref(state.tokens, last);
+  if (!fields || !href || !pageHref(href, siteUrl())) return false;
+  if (!silent) {
+    const token = state.push('paper_fields', 'span', 0);
+    token.meta = { fields, href };
+  }
+  state.pos += fieldListLength(rest);
+  return true;
+}
+
 type RenderEnv = { demos?: ReadonlyMap<string, DemoSource> } & Record<string, unknown>;
 
 /** What a block says when its demo isn't on the site, as in a preview of a demo not yet copied. */
@@ -158,6 +194,11 @@ export function mathPlugin(md: Md): void {
 function newRenderer() {
   const md = new MarkdownIt({ html: false, linkify: true, typographer: false });
   mathPlugin(md);
+  md.inline.ruler.after('link', 'paper_fields', paperFields);
+  md.renderer.rules.paper_fields = (tokens, idx) => {
+    const { fields, href } = tokens[idx].meta as { fields: PaperField[]; href: string };
+    return markerHtml(fields, href);
+  };
 
   const fence = md.renderer.rules.fence!;
   md.renderer.rules.fence = (tokens, idx, options, env: RenderEnv | undefined, self) => {

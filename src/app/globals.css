@@ -244,6 +244,10 @@
   .md .demo-missing {
     @apply text-muted italic;
   }
+  /* A linked paper's fields, `[Title](/s/42){status}` (`lib/paper-fields.ts`): "(Accepted)" after the link. */
+  .md .paper-fields {
+    @apply text-muted;
+  }
 }
 
 /*
