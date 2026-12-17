@@ -1,3 +1,4 @@
+import { fillPageFields } from '../paper-fields';
 import { sql } from 'drizzle-orm';
 import { getDb, type Database } from '@/db';
 import { ALL_PARTS } from '@/lib/kinds';
@@ -265,7 +266,8 @@ async function viewOf(database: Database, path: string, body: Buffer): Promise<R
     const name = sectionName(path, part);
     if (!name || text.trim() === '') continue;
     const demos = name.format === 'markdown' ? await previewDemoSources(text, database) : undefined;
-    return { type: 'markdown', html: renderPart([{ path, name, text }], 'file', demos) ?? '' };
+    const [html] = await fillPageFields([renderPart([{ path, name, text }], 'file', demos) ?? ''] as const, database);
+    return { type: 'markdown', html };
   }
   if (/\.md$/i.test(path) && text.trim() !== '') return { type: 'markdown', html: renderMarkdown(text, 'file') };
   return { type: 'text', text };

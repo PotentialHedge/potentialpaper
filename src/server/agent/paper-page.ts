@@ -13,6 +13,7 @@ import { confirmedAuthors } from '../claims';
 import type { FoundPaper } from '../papers';
 import { submissionsOf } from '../submissions';
 import { agentPostsOf, type PresentedAgentPost } from '../agent-posts';
+import { fillMarkdownFields } from '../paper-fields';
 import { shortIdOf } from '../share';
 
 /**
@@ -40,6 +41,11 @@ export async function agentPaperMarkdown(found: FoundPaper, canonical: PaperId, 
     agentPostsOf(paper.id),
     shortIdOf(paper.id),
   ]);
+  // The fields after links to papers, as those papers stand now (`server/paper-fields.ts`).
+  const [authorMarkdown, communityMarkdown] = await fillMarkdownFields([
+    current?.authorMarkdown,
+    current?.communityMarkdown,
+  ] as const);
   const links = titleLinks({
     identifiers,
     title: paper.title,
@@ -91,17 +97,12 @@ export async function agentPaperMarkdown(found: FoundPaper, canonical: PaperId, 
     authors.length === 0
       ? '_No author has claimed this paper yet._'
       : section(
-          current?.authorMarkdown,
+          authorMarkdown,
           `Written by the paper's confirmed authors: ${authors.map((a) => a.authorName).join(', ')}.`,
         ),
     '',
   );
-  out.push(
-    '## Community section',
-    '',
-    section(current?.communityMarkdown, 'Written by verified researchers, wiki style.'),
-    '',
-  );
+  out.push('## Community section', '', section(communityMarkdown, 'Written by verified researchers, wiki style.'), '');
 
   out.push(...versionLines(sortVersions(current?.versions ?? []), path, origin));
 

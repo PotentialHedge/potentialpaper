@@ -1,11 +1,10 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { getDb } from '@/db';
 import { pages, paperIdentifiers } from '@/db/schema';
-import { type PageAddress, pagePath } from '@/lib/kinds';
+import { type PageAddress, type PageKind, pagePath } from '@/lib/kinds';
 import { paperPath, type PaperId } from '@/lib/paper-ids';
 import { revalidateInApp } from '../internal';
-import { pageOf } from './kinds';
 import { purgeEdge } from './edge-purge';
 import { warmSoon } from './warm';
 import type { Reader } from './repo';
@@ -45,27 +44,33 @@ export async function refreshPages(address: PageAddress, identifiers: readonly P
   await refreshPaths(address.kind === 'paper' ? await paperPaths(getDb(), identifiers) : [pagePath(address)]);
 }
 
-/** The same for pages by id, of any kind: what a commit elsewhere changed, such as the links to them. */
-export async function refreshPageIds(db: Reader, ids: Iterable<string>): Promise<void> {
-  const paths: string[] = [];
-  for (const id of new Set(ids)) {
-    const page = await pageOf(db, id);
-    if (!page) continue;
-    if (page.kind !== 'paper') {
-      paths.push(pagePath({ kind: page.kind, key: page.key }));
-      continue;
-    }
-    const identifiers = await db
-      .select({ scheme: paperIdentifiers.scheme, value: paperIdentifiers.value })
-      .from(paperIdentifiers)
-      .where(eq(paperIdentifiers.paperId, id));
-    const [row] = await db.select({ shortId: pages.shortId }).from(pages).where(eq(pages.id, id));
-    paths.push(...identifiers.map(paperPath), ...(row ? [`/s/${row.shortId}`] : []));
-  }
-  if (paths.length > 0) await refreshPaths(paths);
+/**
+ * The same for pages by id, of any kind: what a commit elsewhere changed, such as the links to them. Their paths are
+ * read in one query. `warm: false` leaves them to be rendered when next asked for, for refreshes that touch many pages
+ * nobody may read soon (`server/paper-fields.ts`).
+ */
+export async function refreshPageIds(
+  db: Reader,
+  ids: Iterable<string>,
+  { warm = true }: { warm?: boolean } = {},
+): Promise<void> {
+  const list = [...new Set(ids)];
+  if (list.length === 0) return;
+  const { rows } = await db.execute<{ kind: PageKind; key: string; short_id: number; identifiers: PaperId[] | null }>(
+    sql`select pg.kind, pg.key, pg.short_id,
+               (select json_agg(json_build_object('scheme', i.scheme, 'value', i.value))
+                  from paper_identifiers i where i.paper_id = pg.id) as identifiers
+          from pages pg where pg.id = any(${sql.param(list)}::uuid[])`,
+  );
+  const paths = rows.flatMap((row) =>
+    row.kind === 'paper'
+      ? [...(row.identifiers ?? []).map(paperPath), `/s/${row.short_id}`]
+      : [pagePath({ kind: row.kind, key: row.key } as PageAddress)],
+  );
+  if (paths.length > 0) await refreshPaths(paths, warm);
 }
 
-async function refreshPaths(paths: readonly string[]): Promise<void> {
+async function refreshPaths(paths: readonly string[], warm = true): Promise<void> {
   const outside: string[] = [];
   for (const path of paths) {
     try {
@@ -75,6 +80,6 @@ async function refreshPaths(paths: readonly string[]): Promise<void> {
     }
   }
   if (outside.length) await revalidateInApp(outside);
-  else warmSoon(paths);
+  else if (warm) warmSoon(paths);
   purgeEdge(paths);
 }
