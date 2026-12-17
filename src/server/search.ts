@@ -15,6 +15,7 @@ import {
 import { CATEGORY_LABEL } from '@/lib/labeled-links';
 import { MARK_END, MARK_START, normalizeSearch, prefixTsquery, type SearchSort } from '@/lib/search';
 import type { SubmissionStatus } from '@/lib/submissions';
+import { newestSubmissionSql } from './paper-fields';
 import { ratingJoins, ratingSql } from './paper-ratings';
 import { scoresTable } from './recommendations';
 import { ttlCache } from './ttl-cache';
@@ -530,12 +531,7 @@ async function hydrate(ids: string[] | SQL, database: Database): Promise<Found[]
              order by (select min(n.created_at) from submission_notes n where n.submission_id = s.id) desc nulls last,
                       s.fetched_at desc
              limit 1) as tldr,
-           (select json_build_object('venue', v.name, 'status', s.status)
-              from submissions s join venues v on v.id = s.venue_id
-             where s.paper_id = p.id
-             order by (select min(n.created_at) from submission_notes n where n.submission_id = s.id) desc nulls last,
-                      s.fetched_at desc
-             limit 1) as "newest"
+           ${newestSubmissionSql(sql`p.id`)} as "newest"
     from unnest(${list}) with ordinality as shown(id, position)
     join papers p on p.id = shown.id
     join pages pg on pg.id = p.id

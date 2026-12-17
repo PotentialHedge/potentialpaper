@@ -418,40 +418,49 @@ export const pageRevisions = pgTable(
  * A projection: what a page says at its head, so that reading one never touches git objects (§4.5). The
  * Markdown is stored as written: rendering it to sanitized HTML at commit comes with the editor (Milestone 3).
  */
-export const pageCurrent = pgTable('page_current', {
-  pageId: uuid('page_id')
-    .primaryKey()
-    .references(() => pages.id, { onDelete: 'cascade' }),
-  head: bytea('head').notNull(),
-  /**
-   * Each part's section files joined, as an agent reads them (`pages/sections.ts`). `author_*` holds the owners'
-   * part of any kind (`owners/`, `lib/kinds.ts`).
-   */
-  authorMarkdown: text('author_markdown'),
-  communityMarkdown: text('community_markdown'),
-  /** The two parts' sections, rendered at commit (`pages/sections.ts`), which is all a reader is sent. */
-  authorHtml: text('author_html'),
-  communityHtml: text('community_html'),
-  /** The paper's PDF: its newest version's (`lib/versions.ts`, `paperPdfOf`), with where the bytes are. */
-  pdf: jsonb('pdf').$type<PdfPointer>(),
-  /** The page's picture, `thumbnail.<ext>`, and its words, `thumbnail.json`. */
-  thumbnail: jsonb('thumbnail').$type<ThumbnailPointer>(),
-  /** The page's `links/`: links to the paper elsewhere, beside the ones its identifiers give. */
-  links: jsonb('links').$type<TitleLink[]>(),
-  /** The page's `versions/`, oldest first (`lib/versions.ts`). */
-  versions: jsonb('versions').$type<PaperVersion[]>(),
-  /** Its parts' `facts.jsonl`: the rows people added to its infobox (`lib/infobox-facts.ts`). */
-  facts: jsonb('facts').$type<PageFacts>(),
-  /** A paper's `owners/plugins.json`: the plugins' panels its authors let into the author section, if it parses. */
-  authorPlugins: jsonb('author_plugins').$type<AuthorPanel[]>(),
-  /**
-   * A page of another kind: its kind file as it parses (`venue.json`, …, `lib/kinds.ts`), or `null` if it has none
-   * or it doesn't parse, and the name it shows (`pageName`). A paper's are `null`: its title is `papers.title`.
-   */
-  kindFile: jsonb('kind_file').$type<Record<string, unknown>>(),
-  name: text('name'),
-  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull(),
-});
+export const pageCurrent = pgTable(
+  'page_current',
+  {
+    pageId: uuid('page_id')
+      .primaryKey()
+      .references(() => pages.id, { onDelete: 'cascade' }),
+    head: bytea('head').notNull(),
+    /**
+     * Each part's section files joined, as an agent reads them (`pages/sections.ts`). `author_*` holds the owners'
+     * part of any kind (`owners/`, `lib/kinds.ts`).
+     */
+    authorMarkdown: text('author_markdown'),
+    communityMarkdown: text('community_markdown'),
+    /** The two parts' sections, rendered at commit (`pages/sections.ts`), which is all a reader is sent. */
+    authorHtml: text('author_html'),
+    communityHtml: text('community_html'),
+    /** The paper's PDF: its newest version's (`lib/versions.ts`, `paperPdfOf`), with where the bytes are. */
+    pdf: jsonb('pdf').$type<PdfPointer>(),
+    /** The page's picture, `thumbnail.<ext>`, and its words, `thumbnail.json`. */
+    thumbnail: jsonb('thumbnail').$type<ThumbnailPointer>(),
+    /** The page's `links/`: links to the paper elsewhere, beside the ones its identifiers give. */
+    links: jsonb('links').$type<TitleLink[]>(),
+    /** The page's `versions/`, oldest first (`lib/versions.ts`). */
+    versions: jsonb('versions').$type<PaperVersion[]>(),
+    /** Its parts' `facts.jsonl`: the rows people added to its infobox (`lib/infobox-facts.ts`). */
+    facts: jsonb('facts').$type<PageFacts>(),
+    /** A paper's `owners/plugins.json`: the plugins' panels its authors let into the author section, if it parses. */
+    authorPlugins: jsonb('author_plugins').$type<AuthorPanel[]>(),
+    /**
+     * A page of another kind: its kind file as it parses (`venue.json`, …, `lib/kinds.ts`), or `null` if it has none
+     * or it doesn't parse, and the name it shows (`pageName`). A paper's are `null`: its title is `papers.title`.
+     */
+    kindFile: jsonb('kind_file').$type<Record<string, unknown>>(),
+    name: text('name'),
+    /**
+     * The papers whose fields its Markdown shows after a link (`[Title](/s/42){status}`, `lib/paper-fields.ts`), as
+     * page ids, so a change to one of them refreshes this page (`server/paper-fields.ts`, `fieldReferrers`).
+     */
+    fieldRefs: uuid('field_refs').array(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull(),
+  },
+  (t) => [index('page_current_field_refs_idx').using('gin', t.fieldRefs)],
+);
 
 /** A transaction id (`xid8`, `pg_current_xact_id()`), carried as its decimal text. */
 const xid8 = customType<{ data: string; driverData: string }>({ dataType: () => 'xid8' });

@@ -12,7 +12,7 @@ describe('relatedSection', () => {
     );
     expect(text).toBe(
       '# Related papers at ICLR\n\nFrom [acceptodds](https://acceptodds.com/papers/iclr2027-1).\n\n' +
-        '- [First paper](/s/12)\n- [Second \\[draft\\] \\`x\\` with $\\alpha$](/s/3)\n',
+        '- [First paper](/s/12){status}\n- [Second \\[draft\\] \\`x\\` with $\\alpha$](/s/3){status}\n',
     );
   });
 
